@@ -6,7 +6,8 @@
 #define WIFI_SSID   "YOUR_WIFI_SSID"        // <-- FILL IN
 #define WIFI_PASS   "YOUR_WIFI_PASSWORD"    // <-- FILL IN
 
-#define MQTT_HOST_IP   "10.22.235.182"      // Raspberry Pi LAN IP (cert SAN includes it)
+#define MQTT_HOST      "parcel.local"       // Pi mDNS hostname — survives DHCP IP changes (cert SAN has DNS:parcel.local)
+// #define MQTT_HOST   "10.22.235.182"      // fallback: hard IP if mDNS is ever unavailable
 #define MQTT_PORT      8883
 #define MQTT_USER      "ui-node"
 #define MQTT_PASS      "FILL_IN_ui-node_MQTT_PASSWORD"  // from ~/parcel/secrets/mqtt_credentials.txt

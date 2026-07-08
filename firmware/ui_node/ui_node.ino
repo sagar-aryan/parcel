@@ -1,16 +1,17 @@
 /*
- * Smart Parcel Locker — UI NODE  (ESP32-S3 Super Mini, Arduino-ESP32 3.x)
+ * Smart Parcel Locker — UI NODE  (ESP32 Dev Module / ESP-WROOM-32, Arduino-ESP32 3.x)
  * -----------------------------------------------------------------------
  * Delivery/owner interface. Reads keypad OTP, fingerprint, GPS, and the hall
  * door sensor; shows status on the TFT; relays everything to the Pi via MQTT.
  * The Pi decides; this node never actuates the lock.
  *
- * GPIO (see firmware pin map):
- *   TFT ST7735 (SPI, set in TFT_eSPI User_Setup): SCLK12 MOSI11 CS10 DC13 RST9
- *   Keypad 4x3:  rows 1,2,6,7   cols 21,38,14
- *   Fingerprint AS608 (UART1):  RX 17  TX 18  @57600
- *   GPS NEO-8M       (UART2):   RX 15  TX 16  @9600
- *   Hall A3144:  GPIO8 (INPUT_PULLUP; LOW = magnet present = door CLOSED)
+ * GPIO (ESP32 Dev Module):
+ *   TFT ST7735 (VSPI, set in TFT_eSPI User_Setup): SCLK18 MOSI23 CS5 DC27 RST26  (BL -> 3.3V)
+ *   Keypad 4x3:  rows 13,14,25,32   cols 33,4,21
+ *   Fingerprint AS608 (UART1): RX 34 (input-only) TX 17  @57600
+ *   GPS NEO-8M        (UART2): RX 35 (input-only) TX 16  @9600
+ *   Hall A3144: GPIO22 (INPUT_PULLUP; LOW = magnet present = door CLOSED)
+ *   Status LED (active-LOW): RED 19 = locked, GREEN 2 = unlocked
  *
  * MQTT:
  *   pub  parcel/ui/evt/{keypad,fingerprint,gps,hall}, parcel/system/heartbeat/ui
@@ -29,12 +30,17 @@
 #include <TinyGPSPlus.h>
 #include "config.h"
 
-// ---------------- pins ----------------
-#define PIN_HALL   8
-#define FP_RX 17
-#define FP_TX 18
-#define GPS_RX 15
-#define GPS_TX 16
+// ---------------- pins (ESP32 Dev Module) ----------------
+#define PIN_HALL 22
+#define FP_RX  34   // UART1 RX (input-only pin is fine for RX)  <- AS608 TX
+#define FP_TX  17   // UART1 TX  -> AS608 RX
+#define GPS_RX 35   // UART2 RX (input-only pin is fine for RX)  <- NEO-8M TX
+#define GPS_TX  16  // UART2 TX  -> NEO-8M RX
+
+#define PIN_LED_RED   19   // active-LOW: ON when locked
+#define PIN_LED_GREEN 2    // active-LOW: ON when unlocked
+#define LED_ON  LOW
+#define LED_OFF HIGH
 
 const byte ROWS = 4, COLS = 3;
 char keys[ROWS][COLS] = {
@@ -43,8 +49,8 @@ char keys[ROWS][COLS] = {
   {'7','8','9'},
   {'*','0','#'}
 };
-byte rowPins[ROWS] = {1, 2, 6, 7};
-byte colPins[COLS] = {21, 38, 14};
+byte rowPins[ROWS] = {13, 14, 25, 32};   // keypad rows (outputs)
+byte colPins[COLS] = {33, 4, 21};        // keypad cols (inputs w/ pullup)
 Keypad keypad = Keypad(makeKeymap(keys), rowPins, colPins, ROWS, COLS);
 
 TFT_eSPI tft = TFT_eSPI();
@@ -64,8 +70,20 @@ bool   fingerOk = false;
 unsigned long lastFp = 0, lastGps = 0, lastBeat = 0, lastHallDebounce = 0;
 int    lastHallRaw = -1;
 
+// ---------------- status LED (active-low) ----------------
+// Unlocked while the locker is open/being accessed; locked otherwise.
+bool isUnlocked() {
+  return state == "UNLOCKING" || state == "WAIT_FOR_OPEN" || state == "WAIT_FOR_CLOSE";
+}
+void updateLeds() {
+  bool unlocked = isUnlocked();
+  digitalWrite(PIN_LED_GREEN, unlocked ? LED_ON : LED_OFF);
+  digitalWrite(PIN_LED_RED,   unlocked ? LED_OFF : LED_ON);
+}
+
 // ---------------- TFT ----------------
 void drawUI() {
+  updateLeds();
   tft.fillScreen(TFT_BLACK);
   tft.setTextColor(TFT_CYAN, TFT_BLACK);
   tft.setTextDatum(TL_DATUM);
@@ -114,7 +132,7 @@ void connectWifi() {
 
 void connectMqtt() {
   net.setCACert(CA_CERT);
-  mqtt.setServer(MQTT_HOST_IP, MQTT_PORT);
+  mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMessage);
   while (!mqtt.connected()) {
     if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASS)) {
@@ -187,6 +205,9 @@ void handleGps() {
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_HALL, INPUT_PULLUP);
+  pinMode(PIN_LED_RED, OUTPUT);
+  pinMode(PIN_LED_GREEN, OUTPUT);
+  updateLeds();                 // start in locked state (red on)
 
   tft.init();
   tft.setRotation(1);

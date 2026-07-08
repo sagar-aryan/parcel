@@ -117,7 +117,7 @@ void connectWifi() {
 
 void connectMqtt() {
   net.setCACert(CA_CERT);
-  mqtt.setServer(MQTT_HOST_IP, MQTT_PORT);
+  mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setCallback(onMessage);
   while (!mqtt.connected()) {
     Serial.print("MQTT connect... ");

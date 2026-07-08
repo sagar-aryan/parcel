@@ -7,7 +7,9 @@ firmware/*/config.h
 **/secrets/
 *.tsbuildinfo
 
-# ---- Node / build ----
+# ---- Archives / build ----
+firmware.zip
+*.zip
 node_modules/
 dist/
 

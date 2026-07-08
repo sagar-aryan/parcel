@@ -1,16 +1,16 @@
 /*
- * AS608 Fingerprint Enrollment Demo  —  ESP32-S3 Super Mini
+ * AS608 Fingerprint Enrollment Demo  —  ESP32 Dev Module
  * -----------------------------------------------------------
  * Enrolls at most 2 fingerprints (owner slots: ID 1 and ID 2).
  *
- * Wiring (AS608 -> ESP32-S3 Super Mini):
+ * Wiring (AS608 -> ESP32 Dev Module) — same pins as ui_node so no rewiring:
  *   Red    3.3V  -> 3V3
- *   Black  TX    -> GPIO17 (ESP RX / UART1 RX)
- *   Yellow RX    -> GPIO18 (ESP TX / UART1 TX)   [AS608 is 3.3V logic, fine]
+ *   Black  TX    -> GPIO34 (ESP RX / UART1 RX)
+ *   Yellow RX    -> GPIO17 (ESP TX / UART1 TX)   [AS608 is 3.3V logic, fine]
  *   Green  GND   -> GND
  *
  * Library: Adafruit Fingerprint Sensor Library (install via Library Manager)
- * Board  : "ESP32S3 Dev Module" (Arduino-ESP32 core)
+ * Board  : "ESP32 Dev Module" (Arduino-ESP32 core)
  * Serial monitor baud: 115200
  *
  * Usage: open Serial Monitor. It reports how many templates are stored,
@@ -21,8 +21,8 @@
 #include <Adafruit_Fingerprint.h>
 #include <HardwareSerial.h>
 
-#define FP_RX_PIN 17  // ESP32-S3 receives on this pin  (<- sensor TX / Black)
-#define FP_TX_PIN 18  // ESP32-S3 transmits on this pin (-> sensor RX / Yellow)
+#define FP_RX_PIN 34  // ESP32 receives on this pin  (<- sensor TX / Black)
+#define FP_TX_PIN 17  // ESP32 transmits on this pin (-> sensor RX / Yellow)
 #define MAX_SLOTS 2   // only IDs 1 and 2 are valid owners
 
 HardwareSerial fpSerial(1);                        // use UART1

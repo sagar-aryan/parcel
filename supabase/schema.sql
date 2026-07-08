@@ -1,0 +1,99 @@
+-- ============================================================
+-- Smart Parcel Locker — Supabase schema (cloud mirror + command bus)
+-- Paste this whole file into the Supabase SQL Editor and click RUN.
+-- ============================================================
+-- Model: the Pi remains the source of truth. It PUSHES read-only mirrors
+-- up here (events/gps/otp status/photos/settings/state) using the SECRET
+-- key (which bypasses RLS). The dashboard READS those mirrors and WRITES
+-- intents into `commands`; the Pi executes them and writes back a result.
+-- OTP code hashes are never sent to the cloud.
+
+create extension if not exists pgcrypto;
+
+-- current device state (single row)
+create table if not exists public.device_state (
+  id         int primary key default 1,
+  state      text not null default 'BOOT',
+  mqtt       boolean default false,
+  updated_at timestamptz not null default now(),
+  constraint one_row check (id = 1)
+);
+insert into public.device_state (id, state) values (1, 'BOOT') on conflict do nothing;
+
+create table if not exists public.events (
+  id         bigint primary key,      -- mirrors local SQLite id
+  type       text not null,
+  state      text,
+  detail     jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.gps (
+  id          bigint primary key,
+  lat         double precision,
+  lng         double precision,
+  accuracy    double precision,
+  moved       boolean default false,
+  recorded_at timestamptz not null default now()
+);
+
+create table if not exists public.otp (
+  id          bigint primary key,
+  courier     text,
+  label       text,
+  status      text,
+  attempts    int default 0,
+  created_at  timestamptz,
+  expires_at  timestamptz,
+  consumed_at timestamptz
+);
+
+create table if not exists public.photos (
+  id       bigint primary key,
+  event_id bigint,
+  path     text,
+  bytes    bigint,
+  camera   text,
+  taken_at timestamptz,
+  uploaded boolean default false
+);
+
+create table if not exists public.settings (
+  key   text primary key,
+  value text
+);
+
+-- command bus: dashboard inserts intents, Pi executes + fills result
+create table if not exists public.commands (
+  id           uuid primary key default gen_random_uuid(),
+  type         text not null,   -- create_otp | verify_otp | unlock | clear_alarm | cancel_otp | set_setting | set_origin
+  payload      jsonb default '{}'::jsonb,
+  status       text not null default 'pending',  -- pending | done | error
+  result       jsonb,
+  created_at   timestamptz not null default now(),
+  processed_at timestamptz
+);
+create index if not exists idx_commands_pending on public.commands(status) where status = 'pending';
+
+-- ---------------- Row Level Security ----------------
+alter table public.device_state enable row level security;
+alter table public.events       enable row level security;
+alter table public.gps          enable row level security;
+alter table public.otp          enable row level security;
+alter table public.photos       enable row level security;
+alter table public.settings     enable row level security;
+alter table public.commands     enable row level security;
+
+-- The logged-in owner (authenticated role) may READ all mirrors...
+create policy "owner read state"    on public.device_state for select to authenticated using (true);
+create policy "owner read events"   on public.events       for select to authenticated using (true);
+create policy "owner read gps"      on public.gps          for select to authenticated using (true);
+create policy "owner read otp"      on public.otp          for select to authenticated using (true);
+create policy "owner read photos"   on public.photos       for select to authenticated using (true);
+create policy "owner read settings" on public.settings     for select to authenticated using (true);
+-- ...and create + read commands.
+create policy "owner read commands"   on public.commands for select to authenticated using (true);
+create policy "owner insert commands" on public.commands for insert to authenticated with check (true);
+
+-- The Pi uses the SECRET key, which bypasses RLS entirely, so it can write
+-- every table. `anon` (no login) gets nothing.

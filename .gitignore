@@ -1,0 +1,24 @@
+# ---- Secrets (NEVER commit) ----
+SUPABASE.MD
+# real WiFi + MQTT passwords live in config.h (use config.example.h instead)
+firmware/*/config.h
+**/.env
+**/.env.local
+**/secrets/
+*.tsbuildinfo
+
+# ---- Node / build ----
+node_modules/
+dist/
+
+# ---- Python ----
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+
+# ---- Tooling / OS ----
+.claude/
+.DS_Store
+Thumbs.db

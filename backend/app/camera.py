@@ -13,11 +13,24 @@ from pathlib import Path
 from . import db
 from .config import settings
 
-# Map logical name -> /dev path. Fill in once webcams are detected.
+# Map logical name -> /dev path. The two USB webcams each expose an even
+# capture node: usb-...1-2 -> /dev/video0, usb-...0-2 -> /dev/video2.
 CAM_DEVICES = {
     "cam0": os.getenv("CAM0_DEVICE", "/dev/video0"),
-    "cam1": os.getenv("CAM1_DEVICE", "/dev/video1"),
+    "cam1": os.getenv("CAM1_DEVICE", "/dev/video2"),
 }
+
+
+async def start_stream(reason: str = "") -> None:
+    """Flag the live stream as active so the dashboard reveals it. The actual
+    video is served on-demand by MediaMTX (cam.<domain>/cam0|cam1)."""
+    await db.set_setting("stream_active", "1")
+    await db.log_event("stream", detail={"action": "start", "reason": reason})
+
+
+async def stop_stream(reason: str = "") -> None:
+    await db.set_setting("stream_active", "0")
+    await db.log_event("stream", detail={"action": "stop", "reason": reason})
 
 
 def _photos_root() -> Path:

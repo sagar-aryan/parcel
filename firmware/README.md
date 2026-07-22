@@ -6,7 +6,7 @@ they never talk to each other. The Pi is the source of truth.
 ## Nodes
 | Node | Board | FQBN | Peripherals |
 |------|-------|------|-------------|
-| `control_node/` | ESP32 Dev Module | `esp32:esp32:esp32` | 4-ch relay (lock/buzzer/light/spare), MPU6050 tamper |
+| `control_node/` | ESP32 Dev Module | `esp32:esp32:esp32` | 4-ch relay (lock/buzzer/light/spare), DRV8825 stepper + 2 limit switches, MPU6050 tamper |
 | `ui_node/` | ESP32 Dev Module | `esp32:esp32:esp32` | 4x3 keypad, AS608 fingerprint, NEO-8M GPS, ST7735 TFT, A3144 hall |
 
 Both nodes are the **same board** — they're distinguished only by firmware + MQTT
@@ -14,8 +14,12 @@ identity (they talk over WiFi, never to each other). Label them so you flash the
 right sketch to each.
 
 ## Pin maps
-**Control node (ESP32 Dev):** relay CH1 lock `25`, CH2 buzzer `26`, CH3 light `27`,
-CH4 spare `14` (all active-LOW); MPU6050 `SDA21 / SCL22`.
+**Control node (ESP32 Dev):** relay CH1 solenoid `25`, CH2 buzzer `26`, CH3 light
+`27`, CH4 spare `14` (all active-LOW); MPU6050 `SDA21 / SCL22`; DRV8825 stepper
+`STEP18 DIR19 EN23` (EN active-LOW, M0/M1/M2 hardwired 3.3V = 1/32); limit
+switches HOME `32` / DUMP `33` (INPUT_PULLUP, interrupt on FALLING). If the drum
+turns the wrong way, swap `DIR_TO_DUMP` / `DIR_TO_HOME` in the sketch. See
+`../connections.md` and `../docs/behavior.md`.
 
 **UI node (ESP32 Dev):**
 - TFT ST7735 (native VSPI): `SCLK18 MOSI23 CS5 DC27 RST26` (BL → 3.3V)
@@ -56,5 +60,9 @@ before relying on `ui_node` fingerprint unlock.
 
 ## MQTT contract (must match the Pi backend)
 - UI pub: `parcel/ui/evt/{keypad,fingerprint,gps,hall}`
-- Control sub: `parcel/control/cmd/{lock,buzzer,light}`; pub `parcel/control/evt/{ack,tamper}`
+- Control sub: `parcel/control/cmd/{solenoid,stepper,buzzer,light,tamper,lock}`
+  - `solenoid` `{action:pulse, ms}` (auto-releases after the pulse) / `{action:lock}`
+  - `stepper` `{action: deliver_cycle | owner_present | return_home | home}`
+  - `tamper` `{action: arm | disarm}` · `buzzer` `{action: on|off|chirp|reject}`
+- Control pub: `parcel/control/evt/{ack,tamper,stepper}` (`stepper` → `{result: done|stall}`)
 - Both pub `parcel/system/heartbeat/{ui,control}`; sub `parcel/system/state`

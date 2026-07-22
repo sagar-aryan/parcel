@@ -21,9 +21,8 @@ class Settings:
     owner_user      = os.getenv("OWNER_USER", "owner")
     owner_pass_hash = os.getenv("OWNER_PASS_HASH", "")
 
-    otp_max_attempts = int(os.getenv("OTP_MAX_ATTEMPTS", "5"))
-    otp_lockout_s    = int(os.getenv("OTP_LOCKOUT_S", "60"))
-    otp_default_ttl_min = int(os.getenv("OTP_DEFAULT_TTL_MIN", "1440"))  # 24h to enter
+    otp_max_attempts = int(os.getenv("OTP_MAX_ATTEMPTS", "4"))          # wrong tries -> ALARM
+    otp_default_ttl_min = int(os.getenv("OTP_DEFAULT_TTL_MIN", "480"))  # 8h to use, else expires
 
 
 settings = Settings()

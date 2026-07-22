@@ -92,6 +92,10 @@ class MqttBridge:
                 )
             elif topic == "parcel/control/evt/tamper":
                 await self.sm.tamper(payload)
+            elif topic == "parcel/control/evt/stepper":
+                await self.sm.on_stepper_result(
+                    str(payload.get("result", "")), payload
+                )
             elif topic == "parcel/control/evt/door":
                 ev = payload.get("event")
                 if ev == "opened":

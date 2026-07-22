@@ -23,9 +23,17 @@ def _verify(code: str, hashed: str) -> bool:
         return False
 
 
-# in-memory lockout for brute-force protection
+class BruteForceError(Exception):
+    """Raised when consecutive wrong OTPs hit the configured limit."""
+
+
+# in-memory brute-force counter (reset on success or when an alarm is cleared)
 _fail_count = 0
-_lock_until: dt.datetime | None = None
+
+
+def reset_failures() -> None:
+    global _fail_count
+    _fail_count = 0
 
 
 def _now() -> dt.datetime:
@@ -64,31 +72,27 @@ async def _expire_stale() -> None:
 
 
 async def verify_otp(code: str) -> dict | None:
-    """Return the matching active OTP row (and mark it 'verifying'), or None.
-    Applies brute-force lockout."""
-    global _fail_count, _lock_until
-    if _lock_until and _now() < _lock_until:
-        raise PermissionError("locked_out")
+    """Return the matching active OTP row (and mark it 'verifying'), or None on
+    a wrong code. Raises BruteForceError once too many wrong codes accumulate;
+    the state machine turns that into an ALARM + keypad lockout."""
+    global _fail_count
 
     await _expire_stale()
     candidates = await db.fetchall("SELECT * FROM otp WHERE status='active'")
     for row in candidates:
         if _verify(code, row["code_hash"]):
             _fail_count = 0
-            _lock_until = None
             await db.execute("UPDATE otp SET status='verifying' WHERE id=?", (row["id"],))
             await db.log_event("otp", detail={"action": "verified", "otp_id": row["id"]})
             return row
 
-    # failed
+    # wrong code
     _fail_count += 1
-    await db.execute(
-        "UPDATE otp SET attempts=attempts+1 WHERE status='active'"
-    )
+    await db.execute("UPDATE otp SET attempts=attempts+1 WHERE status='active'")
     if _fail_count >= settings.otp_max_attempts:
-        _lock_until = _now() + dt.timedelta(seconds=settings.otp_lockout_s)
         _fail_count = 0
-        await db.log_event("otp", detail={"action": "lockout"})
+        await db.log_event("otp", detail={"action": "bruteforce_alarm"})
+        raise BruteForceError()
     return None
 
 

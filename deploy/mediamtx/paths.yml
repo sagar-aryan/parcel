@@ -1,0 +1,16 @@
+# Append this block to the END of the stock MediaMTX config
+# (~/parcel/mediamtx/mediamtx.yml), replacing its empty `paths:` section.
+# Two USB webcams, transcoded MJPG->H264 on demand (only while a viewer is
+# connected). The Pi backend flips the `stream_active` setting so the dashboard
+# reveals the feed during an open door or an alarm. Pi 5 has no hardware H264
+# encoder, so this uses software x264 (ultrafast/zerolatency).
+paths:
+  cam0:
+    runOnDemand: ffmpeg -hide_banner -loglevel error -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 15 -i /dev/video0 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30 -f rtsp rtsp://localhost:8554/cam0
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 10s
+  cam1:
+    runOnDemand: ffmpeg -hide_banner -loglevel error -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 15 -i /dev/video2 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 30 -f rtsp rtsp://localhost:8554/cam1
+    runOnDemandRestart: yes
+    runOnDemandCloseAfter: 10s
+  all_others:

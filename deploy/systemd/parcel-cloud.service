@@ -1,0 +1,15 @@
+[Unit]
+Description=Parcel Locker cloud sync (Supabase)
+After=network-online.target parcel-backend.service
+Wants=parcel-backend.service
+
+[Service]
+Type=simple
+User=aryan
+WorkingDirectory=/home/aryan/parcel/backend
+ExecStart=/home/aryan/parcel/backend/venv/bin/python /home/aryan/parcel/backend/cloud_sync.py
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

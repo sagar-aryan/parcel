@@ -16,9 +16,8 @@ rebuild is reproducible. Everything here is safe to version; **secrets are not**
 | `env/cloud_sync.env.example`     | `~/parcel/cloud_sync/.env` | cloud-sync env template |
 
 ## Install (fresh Pi)
-1. App code: `git clone` this repo; create the venv at `~/parcel/backend/venv`
-   and `pip install` the deps (fastapi, uvicorn[standard], paho-mqtt, aiosqlite,
-   python-dotenv, bcrypt, pyjwt, httpx, python-multipart).
+1. App code: `git clone` this repo; `python -m venv ~/parcel/backend/venv` then
+   `~/parcel/backend/venv/bin/pip install -r backend/requirements.txt`.
 2. DB: `sqlite3 ~/parcel/data/locker.db < backend/schema.sql`.
 3. Secrets: copy the two `.env` templates into place and fill them (below);
    generate the mosquitto passwd + TLS certs (below).

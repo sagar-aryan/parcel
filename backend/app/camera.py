@@ -13,11 +13,34 @@ from pathlib import Path
 from . import db
 from .config import settings
 
-# Map logical name -> /dev path. The two USB webcams each expose an even
-# capture node: usb-...1-2 -> /dev/video0, usb-...0-2 -> /dev/video2.
+def _detect_usb_cameras() -> list[str]:
+    """Capture-node paths for connected USB cameras, resolved from the stable
+    by-path / by-id symlinks so it works regardless of /dev/videoN numbering or
+    how many cameras are plugged in. Each UVC camera's `*-video-index0` is its
+    capture node (index1 is the metadata companion). by-path is preferred because
+    it is keyed by USB port, so two identical cameras don't collide."""
+    from pathlib import Path as _P
+    for base in ("/dev/v4l/by-path", "/dev/v4l/by-id"):
+        d = _P(base)
+        if not d.is_dir():
+            continue
+        nodes = []
+        for link in sorted(d.iterdir()):
+            if link.name.endswith("-video-index0"):
+                try:
+                    nodes.append(str(link.resolve()))
+                except Exception:
+                    pass
+        if nodes:
+            return nodes
+    return []
+
+
+_cams = _detect_usb_cameras()
+# Env vars win; else the 1st/2nd auto-detected USB camera; else legacy defaults.
 CAM_DEVICES = {
-    "cam0": os.getenv("CAM0_DEVICE", "/dev/video0"),
-    "cam1": os.getenv("CAM1_DEVICE", "/dev/video2"),
+    "cam0": os.getenv("CAM0_DEVICE") or (_cams[0] if len(_cams) > 0 else "/dev/video0"),
+    "cam1": os.getenv("CAM1_DEVICE") or (_cams[1] if len(_cams) > 1 else "/dev/video2"),
 }
 
 

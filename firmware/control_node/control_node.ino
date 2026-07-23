@@ -20,8 +20,8 @@
  * Stepper choreography (drum):
  *   HOME (32) = rest / accept position.  DUMP (33) = CCW end (drop into bin /
  *   present to owner). Motion is SLOW and terminated by the limit switches; a
- *   time + step-count safety cap aborts if a switch is never reached (dead
- *   switch) and reports "stall" so the Pi can alarm.
+ *   step-count backstop (no time limit) aborts only if a switch is never reached
+ *   (dead switch) and reports "stall" so the Pi can alarm.
  *     deliver_cycle : CCW->DUMP, hold 5 s, CW->HOME, disable driver
  *     owner_present : settle, CCW->DUMP (hold, driver stays energized)
  *     return_home   : CW->HOME, disable driver
@@ -65,10 +65,11 @@
 #define DIR_TO_DUMP  HIGH      // CCW toward switch 33
 #define DIR_TO_HOME  LOW       // CW  toward switch 32
 
-// Motion tuning (slow; switch-terminated, so no exact step count needed)
+// Motion tuning (slow; the LIMIT SWITCH is authoritative — a move runs until the
+// switch trips, with NO time limit. Only a generous step-count backstop remains
+// so a dead/miswired switch can't grind forever (~6 rev at 1/32 microstep).
 #define STEP_PULSE_US     300  // half-period -> ~1.6k steps/s at 1/32 microstep
-#define STEP_MAX_MS      8000  // safety cap: abort a single move after this
-#define STEP_MAX_STEPS  40000  // safety cap: abort after this many steps
+#define STEP_MAX_STEPS  40000  // dead-switch backstop ONLY; never used for normal stops
 #define DUMP_HOLD_MS     5000  // hold at DUMP so the parcel slides out
 #define PRESENT_SETTLE_MS 800  // pinch-safety pause before owner-present move
 
@@ -144,11 +145,10 @@ bool moveToSwitch(uint8_t dir, uint8_t targetPin, volatile bool *hitFlag) {
   delayMicroseconds(50);           // DIR/ENABLE setup
   *hitFlag = false;
   if (digitalRead(targetPin) == LOW) return true;   // already there
-  unsigned long start = millis();
   unsigned long steps = 0;
   while (true) {
-    if (*hitFlag || digitalRead(targetPin) == LOW) return true;
-    if (millis() - start > STEP_MAX_MS || steps > STEP_MAX_STEPS) return false;
+    if (*hitFlag || digitalRead(targetPin) == LOW) return true;   // switch = authoritative stop
+    if (steps > STEP_MAX_STEPS) return false;                     // dead-switch backstop only
     digitalWrite(PIN_STEP, HIGH); delayMicroseconds(STEP_PULSE_US);
     digitalWrite(PIN_STEP, LOW);  delayMicroseconds(STEP_PULSE_US);
     steps++;

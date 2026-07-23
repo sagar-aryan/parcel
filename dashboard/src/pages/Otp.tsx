@@ -50,7 +50,7 @@ export default function Otp() {
         Register a delivery code. The agent enters it on the keypad or here to unlock.
       </p>
 
-      <div className="grid cols-2">
+      <div>
         <div className="card">
           <h3>Create OTP</h3>
           <form onSubmit={create}>
@@ -78,14 +78,6 @@ export default function Otp() {
             )}
             <button className="btn">Create OTP</button>
           </form>
-        </div>
-
-        <div className="card">
-          <h3>Test verify</h3>
-          <p className="muted" style={{ marginTop: 0 }}>
-            Simulate the agent submitting a code (this really unlocks).
-          </p>
-          <VerifyBox onDone={() => list.refresh()} />
         </div>
       </div>
 
@@ -135,28 +127,3 @@ export default function Otp() {
   )
 }
 
-function VerifyBox({ onDone }: { onDone: () => void }) {
-  const [code, setCode] = useState('')
-  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    try {
-      const r = await api.verifyOtp(code)
-      setMsg({ ok: true, text: `Accepted → ${r.state}` })
-      setCode('')
-      onDone()
-    } catch (e: any) {
-      setMsg({ ok: false, text: e.message })
-    }
-  }
-  return (
-    <form onSubmit={submit}>
-      <label className="field">
-        <span>Code</span>
-        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="123456" />
-      </label>
-      {msg && <div className={`notice ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div>}
-      <button className="btn">Submit code</button>
-    </form>
-  )
-}

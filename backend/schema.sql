@@ -80,4 +80,5 @@ INSERT OR IGNORE INTO settings(key,value) VALUES
  ('door_open_timeout_s',  '120'),
  ('photo_interval_s',     '10'),
  ('storage_cap_gb',       '20'),
+ ('tamper_enabled',       '1'),
  ('state',                'BOOT');

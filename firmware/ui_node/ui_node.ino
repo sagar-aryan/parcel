@@ -129,7 +129,10 @@ void connectWifi() {
   WiFi.setSleep(false);          // disable modem power-save: avoids intermittent
                                  // MQTT/TLS drops + wedged reconnects on ESP32
   WiFi.begin(WIFI_SSID, WIFI_PASS);
-  while (WiFi.status() != WL_CONNECTED) { delay(400); }
+  Serial.printf("WiFi joining '%s'", WIFI_SSID);
+  while (WiFi.status() != WL_CONNECTED) { delay(400); Serial.print("."); }
+  Serial.printf(" ok, IP %s RSSI %d dBm\n",
+                WiFi.localIP().toString().c_str(), WiFi.RSSI());
 }
 
 void connectMqtt() {
@@ -138,10 +141,13 @@ void connectMqtt() {
   mqtt.setKeepAlive(45);         // margin over any blocking work between loop() passes
   mqtt.setCallback(onMessage);
   while (!mqtt.connected()) {
+    Serial.printf("MQTT connect %s:%d ... ", MQTT_HOST, MQTT_PORT);
     if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASS)) {
+      Serial.println("connected");
       mqtt.subscribe("parcel/ui/cmd/#", 1);
       mqtt.subscribe("parcel/system/state", 1);
     } else {
+      Serial.printf("failed rc=%d\n", mqtt.state());
       delay(2000);
     }
   }
@@ -207,6 +213,8 @@ void handleGps() {
 
 void setup() {
   Serial.begin(115200);
+  delay(200);
+  Serial.println("\n=== UI node boot ===");
   pinMode(PIN_HALL, INPUT_PULLUP);
   pinMode(PIN_LED_RED, OUTPUT);
   pinMode(PIN_LED_GREEN, OUTPUT);
@@ -216,9 +224,11 @@ void setup() {
   tft.setRotation(1);
   drawUI();
 
+  Serial.println("TFT ok; init fingerprint...");
   fpSerial.begin(57600, SERIAL_8N1, FP_RX, FP_TX);
   finger.begin(57600);
   fingerOk = finger.verifyPassword();
+  Serial.printf("fingerprint: %s\n", fingerOk ? "ok" : "not found (continuing)");
 
   gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
 

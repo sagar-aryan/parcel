@@ -71,7 +71,7 @@ class StateMachine:
             reason = await db.get_setting("alarm_reason", "unknown")
             await self._raise_alarm(reason, {"restored": True})
             return
-        self.publish("parcel/control/cmd/tamper", {"action": "arm"})
+        await self._arm_tamper()
         await self._set(State.READY)
 
     # ---------- entry events ----------
@@ -164,8 +164,22 @@ class StateMachine:
 
     async def on_stepper_result(self, result: str, data: dict | None = None):
         async with self._lock:
+            action = (data or {}).get("action", "")
             if result == "stall":
-                if self.state != State.ALARM:
+                # A 'home' stall is position-establishment failing (boot / alarm
+                # recovery, or the limit switches simply not being reached yet
+                # during bring-up). The drum position is unknown but nothing is
+                # mid-cycle, so log a fault rather than sounding the alarm. A stall
+                # during an ACTIVE delivery/owner cycle IS a real mechanical fault
+                # and still alarms.
+                if action == "home":
+                    await db.log_event("stepper", state=self.state.value,
+                                       detail={"result": "stall", "action": action,
+                                               "note": "home failed; drum position unknown"})
+                    await db.log_system(
+                        "stepper home stall — drum position unknown "
+                        "(limit switch not reached)", level="warning")
+                elif self.state != State.ALARM:
                     await self._raise_alarm("stepper_stall", data)
                 return
             # result == "done": only finalizes a delivery/owner cycle
@@ -177,7 +191,7 @@ class StateMachine:
             await self._set(State.COMPLETE)
             self._active_otp_id = None
             self._actor = None
-            self.publish("parcel/control/cmd/tamper", {"action": "arm"})
+            await self._arm_tamper()
             await self._set(State.READY)
 
     # ---------- timers ----------
@@ -207,7 +221,7 @@ class StateMachine:
                     await otp.release_otp(self._active_otp_id)
                 self._active_otp_id = None
                 self._actor = None
-                self.publish("parcel/control/cmd/tamper", {"action": "arm"})
+                await self._arm_tamper()
                 await self._set(State.READY, {"reason": "open_timeout"})
             elif phase == "close" and self.state == State.WAIT_FOR_CLOSE:
                 # door left open too long -> notify owner + alarm
@@ -235,7 +249,17 @@ class StateMachine:
                 await self._raise_alarm("stepper_timeout")
 
     # ---------- alarms / tamper / gps ----------
+    async def _arm_tamper(self):
+        """Arm the MPU tamper watch unless it's been disabled (bench/maintenance
+        mode via the `tamper_enabled` setting). Disabling sends an explicit disarm
+        so the control node stops evaluating motion at all."""
+        on = await db.get_setting("tamper_enabled", "1") == "1"
+        self.publish("parcel/control/cmd/tamper",
+                     {"action": "arm" if on else "disarm"})
+
     async def tamper(self, data: dict):
+        if await db.get_setting("tamper_enabled", "1") != "1":
+            return
         async with self._lock:
             if self.state != State.ALARM:
                 await self._raise_alarm("tamper", data)
@@ -266,7 +290,7 @@ class StateMachine:
             await db.set_setting("alarm_active", "0")
             # attempt to recover a known drum position + re-arm tamper
             self.publish("parcel/control/cmd/stepper", {"action": "home"})
-            self.publish("parcel/control/cmd/tamper", {"action": "arm"})
+            await self._arm_tamper()
             self._active_otp_id = None
             self._actor = None
             await self._set(State.READY, {"reason": "alarm_cleared"})

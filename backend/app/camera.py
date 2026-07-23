@@ -26,7 +26,9 @@ def _detect_usb_cameras() -> list[str]:
             continue
         nodes = []
         for link in sorted(d.iterdir()):
-            if link.name.endswith("-video-index0"):
+            # USB webcams only — skip the Pi's internal ISP/CSI video units, which
+            # also expose *-video-index0 nodes under by-path (e.g. /dev/video19+).
+            if link.name.endswith("-video-index0") and "usb" in link.name.lower():
                 try:
                     nodes.append(str(link.resolve()))
                 except Exception:

@@ -97,3 +97,13 @@ create policy "owner insert commands" on public.commands for insert to authentic
 
 -- The Pi uses the SECRET key, which bypasses RLS entirely, so it can write
 -- every table. `anon` (no login) gets nothing.
+
+-- ---------------- Storage: private photo bucket ----------------
+-- The Pi uploads lid-open JPEGs to the private `parcel-photos` bucket with the
+-- SECRET key. Let the logged-in owner (authenticated role) read them so the
+-- dashboard can mint short-lived signed URLs. `anon` still gets nothing, and the
+-- bucket is not public/listable — images are only reachable via signed URLs.
+create policy "owner read parcel-photos"
+  on storage.objects for select
+  to authenticated
+  using (bucket_id = 'parcel-photos');

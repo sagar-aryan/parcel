@@ -33,6 +33,8 @@ DB_PATH      = os.getenv("DB_PATH", "/home/aryan/parcel/data/locker.db")
 STATE_FILE   = "/home/aryan/parcel/data/cloud_sync_state.json"
 
 REST = f"{SUPABASE_URL}/rest/v1"
+STORAGE = f"{SUPABASE_URL}/storage/v1"
+PHOTO_BUCKET = "parcel-photos"
 H = {"apikey": SECRET, "Authorization": f"Bearer {SECRET}", "Content-Type": "application/json"}
 
 
@@ -87,6 +89,29 @@ def upsert(table: str, rows: list[dict]):
         print(f"[up] {table} err {r.status_code}: {r.text[:200]}", flush=True)
 
 
+def upload_photo(photo_id: int, local_path: str) -> bool:
+    """Push one JPEG to the private `parcel-photos` bucket, keyed by its id.
+    Uses the SECRET key (bypasses Storage RLS). Idempotent via x-upsert."""
+    try:
+        with open(local_path, "rb") as f:
+            data = f.read()
+    except Exception as e:
+        print(f"[storage] read {local_path} failed: {e}", flush=True)
+        return False
+    if not data:
+        return False
+    r = httpx.post(
+        f"{STORAGE}/object/{PHOTO_BUCKET}/{photo_id}.jpg",
+        headers={"apikey": SECRET, "Authorization": f"Bearer {SECRET}",
+                 "Content-Type": "image/jpeg", "x-upsert": "true"},
+        content=data, timeout=30,
+    )
+    if r.status_code >= 300:
+        print(f"[storage] photo {photo_id} err {r.status_code}: {r.text[:150]}", flush=True)
+        return False
+    return True
+
+
 # ---------------- UP: push mirrors ----------------
 _last_health = {"state": None, "mqtt": None}
 
@@ -136,16 +161,32 @@ def push_incremental(st: dict):
             } for r in rows])
             st["gps"] = rows[-1]["id"]
 
+        # Photos: upload the JPEG bytes to private Storage BEFORE mirroring the row,
+        # so `uploaded` is only ever true once the image is actually retrievable. A
+        # real photo whose upload fails stops the cursor there, so it retries next
+        # loop (never silently lost). "pending" rows (bytes=0) carry no file.
+        # Small batch: each row is a network upload, so keep the loop responsive
+        # to dashboard commands even while backfilling a large photo history.
         rows = con.execute(
-            "SELECT * FROM photos WHERE id > ? ORDER BY id LIMIT 500", (st["photos"],)
+            "SELECT * FROM photos WHERE id > ? ORDER BY id LIMIT 25", (st["photos"],)
         ).fetchall()
         if rows:
-            upsert("photos", [{
-                "id": r["id"], "event_id": r["event_id"], "path": r["path"],
-                "bytes": r["bytes"], "camera": r["camera"],
-                "taken_at": to_ts(r["taken_at"]), "uploaded": bool(r["uploaded"]),
-            } for r in rows])
-            st["photos"] = rows[-1]["id"]
+            out, last_ok = [], st["photos"]
+            for r in rows:
+                uploaded = False
+                if r["bytes"] and r["bytes"] > 0 and os.path.exists(r["path"]):
+                    uploaded = upload_photo(r["id"], r["path"])
+                    if not uploaded:
+                        break  # transient — leave cursor, retry this row next loop
+                out.append({
+                    "id": r["id"], "event_id": r["event_id"], "path": r["path"],
+                    "bytes": r["bytes"], "camera": r["camera"],
+                    "taken_at": to_ts(r["taken_at"]), "uploaded": uploaded,
+                })
+                last_ok = r["id"]
+            if out:
+                upsert("photos", out)
+                st["photos"] = last_ok
 
         save_state(st)
     finally:

@@ -7,9 +7,10 @@ a web dashboard. Local-first (works offline) with a cloud plane for remote acces
 ## Architecture
 - **Raspberry Pi 5** — source of truth: Mosquitto MQTT broker (TLS), SQLite,
   FastAPI backend + state machine, MediaMTX (camera), cloud sync worker.
-- **ESP32-S3 Super Mini** — UI node: keypad, AS608 fingerprint, NEO-8M GPS,
-  ST7735 TFT, A3144 hall sensor.
-- **ESP32 Dev Module** — control node: 4-ch relay (lock/buzzer/light), MPU6050 tamper.
+- **ESP32 Dev Module** — UI node: keypad, AS608 fingerprint, NEO-8M GPS,
+  ST7735 TFT, A3144 hall sensor, status LED.
+- **ESP32 Dev Module** — control node: 4-ch relay (lock/buzzer/light/spare),
+  DRV8825 stepper + 2 limit switches, MPU6050 tamper.
 - The two ESP32s never talk directly — everything routes through the Pi over MQTT.
 - **Supabase** — cloud mirror + command bus (bridges the NAT'd Pi to the dashboard).
 - **Dashboard** — React + Vite, deploys to Vercel, talks only to Supabase.

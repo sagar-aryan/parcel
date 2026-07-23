@@ -24,26 +24,37 @@ def _detect_usb_cameras() -> list[str]:
         d = _P(base)
         if not d.is_dir():
             continue
-        nodes = []
+        nodes, seen = [], set()
         for link in sorted(d.iterdir()):
             # USB webcams only — skip the Pi's internal ISP/CSI video units, which
             # also expose *-video-index0 nodes under by-path (e.g. /dev/video19+).
             if link.name.endswith("-video-index0") and "usb" in link.name.lower():
                 try:
-                    nodes.append(str(link.resolve()))
+                    real = str(link.resolve())
                 except Exception:
-                    pass
+                    continue
+                if real not in seen:          # one physical camera -> one entry
+                    seen.add(real)
+                    nodes.append(real)
         if nodes:
+            # order by /dev/videoN so cam0/cam1 line up with the MediaMTX config
+            nodes.sort(key=lambda p: int("".join(c for c in p.rsplit("/", 1)[-1]
+                                                 if c.isdigit()) or "0"))
             return nodes
     return []
 
 
 _cams = _detect_usb_cameras()
-# Env vars win; else the 1st/2nd auto-detected USB camera; else legacy defaults.
-CAM_DEVICES = {
-    "cam0": os.getenv("CAM0_DEVICE") or (_cams[0] if len(_cams) > 0 else "/dev/video0"),
-    "cam1": os.getenv("CAM1_DEVICE") or (_cams[1] if len(_cams) > 1 else "/dev/video2"),
-}
+# Per-slot env override wins; otherwise use the auto-detected USB cameras in
+# order. A slot with no camera present is omitted entirely, so we never log
+# phantom 'pending' captures for a camera that isn't plugged in.
+CAM_DEVICES = {}
+_c0 = os.getenv("CAM0_DEVICE") or (_cams[0] if len(_cams) > 0 else None)
+_c1 = os.getenv("CAM1_DEVICE") or (_cams[1] if len(_cams) > 1 else None)
+if _c0:
+    CAM_DEVICES["cam0"] = _c0
+if _c1:
+    CAM_DEVICES["cam1"] = _c1
 
 
 async def start_stream(reason: str = "") -> None:

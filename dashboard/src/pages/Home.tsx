@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { usePoll } from '../components/usePoll'
+import { useLive } from '../components/useLive'
 import StatePill from '../components/StatePill'
 
 export default function Home() {
-  const health = usePoll(() => api.health(), 3000)
-  const otps = usePoll(() => api.listOtp(), 6000)
-  const events = usePoll(() => api.events(6), 5000)
+  const health = useLive(() => api.health(), ['device_state'])
+  const otps = useLive(() => api.listOtp(), ['otp'])
+  const events = useLive(() => api.events(6), ['events'])
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const state = health.data?.state || '—'

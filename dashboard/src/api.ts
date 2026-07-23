@@ -4,7 +4,6 @@
 import { supabase } from './supabase'
 
 const SUPA_URL: string = (import.meta as any).env?.VITE_SUPABASE_URL || ''
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 function fmt(s: string | null): string | null {
   if (!s) return s
@@ -16,7 +15,8 @@ function detailStr(d: any): string | null {
   return typeof d === 'string' ? d : JSON.stringify(d)
 }
 
-/** Insert a command and poll its row until the Pi resolves it. */
+/** Insert a command, then resolve the instant the Pi writes the result back
+ *  (Supabase Realtime on the row) — with a backup poll + timeout as a safety net. */
 async function runCommand(type: string, payload: Record<string, any> = {}): Promise<any> {
   const { data, error } = await supabase
     .from('commands')
@@ -25,21 +25,39 @@ async function runCommand(type: string, payload: Record<string, any> = {}): Prom
     .single()
   if (error) throw new Error(error.message)
   const id = data.id
-  for (let i = 0; i < 20; i++) {
-    await sleep(700)
-    const { data: row } = await supabase
-      .from('commands')
-      .select('status,result')
-      .eq('id', id)
-      .single()
-    if (row && row.status !== 'pending') {
-      if (row.status === 'error') {
-        throw new Error(row.result?.error || 'command failed')
-      }
-      return row.result || {}
+
+  return new Promise((resolve, reject) => {
+    let done = false
+    const settle = (fn: () => void) => {
+      if (done) return
+      done = true
+      supabase.removeChannel(ch)
+      clearInterval(poll)
+      clearTimeout(timer)
+      fn()
     }
-  }
-  throw new Error('command timed out — is the Pi online?')
+    const handle = (row: any) => {
+      if (!row || !row.status || row.status === 'pending') return
+      if (row.status === 'error') settle(() => reject(new Error(row.result?.error || 'command failed')))
+      else settle(() => resolve(row.result || {}))
+    }
+    const ch = supabase
+      .channel('cmd-' + id)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'commands', filter: `id=eq.${id}` },
+        (p: any) => handle(p.new),
+      )
+      .subscribe()
+    const poll = setInterval(async () => {
+      const { data: row } = await supabase.from('commands').select('status,result').eq('id', id).single()
+      handle(row)
+    }, 1500)
+    const timer = setTimeout(
+      () => settle(() => reject(new Error('command timed out — is the Pi online?'))),
+      15000,
+    )
+  })
 }
 
 export interface OtpRow {

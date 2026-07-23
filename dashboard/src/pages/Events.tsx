@@ -1,8 +1,8 @@
-import { usePoll } from '../components/usePoll'
+import { useLive } from '../components/useLive'
 import { api } from '../api'
 
 export default function Events() {
-  const events = usePoll(() => api.events(100), 5000)
+  const events = useLive(() => api.events(100), ['events'])
   return (
     <div>
       <h1 className="page-title">Events</h1>

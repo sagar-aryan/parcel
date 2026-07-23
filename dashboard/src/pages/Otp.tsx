@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import { api } from '../api'
-import { usePoll } from '../components/usePoll'
+import { useLive } from '../components/useLive'
 
 export default function Otp() {
-  const list = usePoll(() => api.listOtp(), 5000)
+  const list = useLive(() => api.listOtp(), ['otp'])
   const [courier, setCourier] = useState('amazon')
   const [label, setLabel] = useState('')
   const [code, setCode] = useState('')

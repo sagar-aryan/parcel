@@ -1,10 +1,10 @@
-import { usePoll } from '../components/usePoll'
+import { useLive } from '../components/useLive'
 import { api } from '../api'
 import StatePill from '../components/StatePill'
 
 export default function Diagnostics() {
-  const health = usePoll(() => api.health(), 3000)
-  const events = usePoll(() => api.events(200), 8000)
+  const health = useLive(() => api.health(), ['device_state'])
+  const events = useLive(() => api.events(200), ['events'])
 
   const counts: Record<string, number> = {}
   for (const e of events.data || []) counts[e.type] = (counts[e.type] || 0) + 1

@@ -88,20 +88,33 @@ def upsert(table: str, rows: list[dict]):
 
 
 # ---------------- UP: push mirrors ----------------
-def push_mirrors(st: dict):
+_last_health = {"state": None, "mqtt": None}
+
+
+def push_device_state():
+    """Push device_state ONLY when it changes, so a state transition
+    (READY -> UNLOCKING -> ...) lands in the cloud immediately and Realtime
+    paints it on the dashboard within a fraction of a second."""
+    try:
+        h = httpx.get(f"{API_BASE}/health", timeout=5).json()
+    except Exception as e:
+        print("health err", e, flush=True)
+        return
+    s, m = h.get("state"), bool(h.get("mqtt"))
+    if (s, m) == (_last_health["state"], _last_health["mqtt"]):
+        return
+    upsert("device_state", [{
+        "id": 1, "state": s, "mqtt": m,
+        "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }])
+    _last_health["state"], _last_health["mqtt"] = s, m
+
+
+def push_incremental(st: dict):
+    """New events/gps/photos rows since the last cursor. Reads local SQLite only;
+    hits Supabase solely when there is actually something new."""
     con = db()
     try:
-        # device_state from /health
-        try:
-            h = httpx.get(f"{API_BASE}/health", timeout=5).json()
-            upsert("device_state", [{
-                "id": 1, "state": h.get("state"), "mqtt": bool(h.get("mqtt")),
-                "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-            }])
-        except Exception as e:
-            print("health/state err", e, flush=True)
-
-        # incremental events
         rows = con.execute(
             "SELECT * FROM events WHERE id > ? ORDER BY id LIMIT 500", (st["events"],)
         ).fetchall()
@@ -112,7 +125,6 @@ def push_mirrors(st: dict):
             } for r in rows])
             st["events"] = rows[-1]["id"]
 
-        # incremental gps
         rows = con.execute(
             "SELECT * FROM gps WHERE id > ? ORDER BY id LIMIT 500", (st["gps"],)
         ).fetchall()
@@ -124,7 +136,6 @@ def push_mirrors(st: dict):
             } for r in rows])
             st["gps"] = rows[-1]["id"]
 
-        # incremental photos
         rows = con.execute(
             "SELECT * FROM photos WHERE id > ? ORDER BY id LIMIT 500", (st["photos"],)
         ).fetchall()
@@ -136,7 +147,15 @@ def push_mirrors(st: dict):
             } for r in rows])
             st["photos"] = rows[-1]["id"]
 
-        # small tables: upsert all
+        save_state(st)
+    finally:
+        con.close()
+
+
+def push_small():
+    """Full upsert of the small tables (otp status + settings)."""
+    con = db()
+    try:
         otp = con.execute("SELECT * FROM otp").fetchall()
         upsert("otp", [{
             "id": r["id"], "courier": r["courier"], "label": r["label"],
@@ -144,11 +163,8 @@ def push_mirrors(st: dict):
             "created_at": to_ts(r["created_at"]), "expires_at": to_ts(r["expires_at"]),
             "consumed_at": to_ts(r["consumed_at"]),
         } for r in otp])
-
         settings = con.execute("SELECT key,value FROM settings").fetchall()
         upsert("settings", [{"key": r["key"], "value": r["value"]} for r in settings])
-
-        save_state(st)
     finally:
         con.close()
 
@@ -224,17 +240,27 @@ def main():
     st = load_state()
     i = 0
     while True:
+        # Fast loop (0.5s): pick up dashboard commands quickly and push state +
+        # new rows the moment they appear, so the (Realtime) dashboard feels live.
         try:
             poll_commands()
         except Exception as e:
             print("poll_commands error:", e, flush=True)
-        if i % 2 == 0:  # push mirrors every ~3s
+        try:
+            push_device_state()
+        except Exception as e:
+            print("device_state error:", e, flush=True)
+        try:
+            push_incremental(st)
+        except Exception as e:
+            print("incremental error:", e, flush=True)
+        if i % 8 == 0:            # otp/settings full sync every ~4s
             try:
-                push_mirrors(st)
+                push_small()
             except Exception as e:
-                print("push_mirrors error:", e, flush=True)
+                print("small error:", e, flush=True)
         i += 1
-        time.sleep(1.5)
+        time.sleep(0.5)
 
 
 if __name__ == "__main__":

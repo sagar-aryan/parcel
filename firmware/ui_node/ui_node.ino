@@ -67,7 +67,7 @@ String state = "CONNECTING";
 bool   dirty = true;
 bool   doorOpen = false;
 bool   fingerOk = false;
-unsigned long lastFp = 0, lastGps = 0, lastBeat = 0, lastHallDebounce = 0;
+unsigned long lastFp = 0, lastGps = 0, lastBeat = 0, lastHallDebounce = 0, lastGpsDbg = 0;
 int    lastHallRaw = -1;
 
 // ---------------- status LED (active-low) ----------------
@@ -246,6 +246,15 @@ void loop() {
   if (fingerOk) handleFingerprint();
   handleHall();
   handleGps();
+
+  // GPS link health — proves the module->ESP32 wiring works even with NO fix.
+  // chars rising = bytes arriving; good>0 = valid NMEA sentences (baud correct).
+  if (millis() - lastGpsDbg > 3000) {
+    lastGpsDbg = millis();
+    Serial.printf("GPS link: chars=%lu good=%lu badChecksum=%lu sats=%d fix=%d\n",
+                  gps.charsProcessed(), gps.passedChecksum(), gps.failedChecksum(),
+                  gps.satellites.value(), (int)gps.location.isValid());
+  }
 
   if (millis() - lastBeat > 15000) {
     lastBeat = millis();

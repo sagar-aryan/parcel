@@ -1,8 +1,8 @@
-import { usePoll } from '../components/usePoll'
+import { useLive } from '../components/useLive'
 import { api } from '../api'
 
 export default function Photos() {
-  const photos = usePoll(() => api.photos(80), 8000)
+  const photos = useLive(() => api.photos(80), ['photos'])
   const rows = photos.data || []
   const real = rows.filter((p) => p.bytes > 0)
 

@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { usePoll } from '../components/usePoll'
+import { useLive } from '../components/useLive'
 import { api } from '../api'
 
 export default function Gps() {
-  const fixes = usePoll(() => api.gps(50), 5000)
-  const settings = usePoll(() => api.settings(), 10000)
+  const fixes = useLive(() => api.gps(50), ['gps'])
+  const settings = useLive(() => api.settings(), ['settings'])
   const [msg, setMsg] = useState<string | null>(null)
 
   const latest = fixes.data?.[0]

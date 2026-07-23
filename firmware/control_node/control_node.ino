@@ -241,6 +241,8 @@ void onMessage(char *topic, byte *payload, unsigned int len) {
 
 void connectWifi() {
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);          // disable modem power-save: it causes intermittent
+                                 // MQTT/TLS drops + wedged reconnects on ESP32
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   Serial.print("WiFi");
   while (WiFi.status() != WL_CONNECTED) { delay(400); Serial.print("."); esp_task_wdt_reset(); }
@@ -250,6 +252,8 @@ void connectWifi() {
 void connectMqtt() {
   net.setCACert(CA_CERT);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setKeepAlive(45);         // > the 8 s blocking stepper move, so a tray cycle
+                                 // can't lapse the keepalive and drop the broker link
   mqtt.setCallback(onMessage);
   while (!mqtt.connected()) {
     Serial.print("MQTT connect... ");

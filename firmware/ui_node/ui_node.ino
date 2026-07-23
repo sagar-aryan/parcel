@@ -126,6 +126,8 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
 
 void connectWifi() {
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);          // disable modem power-save: avoids intermittent
+                                 // MQTT/TLS drops + wedged reconnects on ESP32
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   while (WiFi.status() != WL_CONNECTED) { delay(400); }
 }
@@ -133,6 +135,7 @@ void connectWifi() {
 void connectMqtt() {
   net.setCACert(CA_CERT);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
+  mqtt.setKeepAlive(45);         // margin over any blocking work between loop() passes
   mqtt.setCallback(onMessage);
   while (!mqtt.connected()) {
     if (mqtt.connect(MQTT_CLIENT_ID, MQTT_USER, MQTT_PASS)) {

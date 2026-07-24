@@ -262,7 +262,7 @@ Seeded by `schema.sql`: `gps_origin_lat/lng` (blank), `gps_geofence_radius_m=50`
 `door_open_timeout_s=120`, `photo_interval_s=10`, `storage_cap_gb=20`,
 `state=BOOT`. Others are read with code-default fallbacks and only appear in the
 table once written: `unlock_open_timeout_s=7`, `solenoid_pulse_ms=5000`,
-`stepper_timeout_s=30`, plus `alarm_active`, `alarm_reason`, `stream_active`.
+`stepper_timeout_s=180`, plus `alarm_active`, `alarm_reason`, `stream_active`.
 
 ---
 
@@ -306,7 +306,7 @@ find the current IP on the LAN. (Access details are in the private memory file
   never held energised (overheat/duty safety). The door re-locks mechanically on
   push — no "close" command needed.
 - **Stepper is switch-terminated, not step-counted.** Motion is slow and stops on
-  a limit switch (hardware interrupt **and** a redundant poll). A **time (8 s) +
+  a limit switch (hardware interrupt **and** a redundant poll). A **generous
   step-count cap** aborts a move that never reaches its switch (dead switch/jam)
   and reports `stall` → the Pi alarms. An interrupt alone can't protect against a
   dead switch (it never fires), hence the cap.

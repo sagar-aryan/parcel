@@ -1,0 +1,98 @@
+# CHANGES — Smart Parcel Locker
+
+Log of changes made to the codebase with rationale.
+
+---
+
+## 2026-07-24 — Fix stepper stall during deliver_cycle (drum return)
+
+### Problem
+
+After a successful OTP delivery (door opened, parcel placed, door closed), the
+drum's `deliver_cycle` was reporting a `stepper_stall` alarm. The drum was
+physically capable of moving, but the firmware declared a stall before the limit
+switch was reached.
+
+**Root cause:** The `STEP_MAX_STEPS` safety backstop in the control node firmware
+was set to **40,000 microsteps** (~6.25 full motor revolutions at 1/32
+microstepping on a NEMA 17). However, the actual drum travel from HOME (GPIO32
+limit switch) to DUMP (GPIO33 limit switch) requires approximately **17 full
+motor revolutions** (~108,800 microsteps) due to the belt/gear reduction between
+the motor and the drum. The motor was hitting the 40k cap long before reaching
+the target limit switch, causing a false stall report.
+
+### Timeline from logs
+
+```
+2:18:51 PM  door closed → state LOCKING → deliver_cycle commanded
+2:19:15 PM  (24 seconds later) stepper_stall alarm
+```
+
+24 seconds = 40,000 steps × 600μs/step = exactly the time to exhaust
+`STEP_MAX_STEPS` at the configured step pulse rate.
+
+### Changes made
+
+#### 1. `firmware/control_node/control_node.ino`
+
+| Setting | Before | After | Rationale |
+|---------|--------|-------|-----------|
+| `STEP_MAX_STEPS` | 40,000 (~6.25 rev) | 150,000 (~23 rev) | The drum needs ~17 rev; 23 rev gives ~35% margin for the dead-switch backstop. Normal stops are always by the limit switch — this cap only fires if a switch is genuinely dead. |
+| `mqtt.setKeepAlive()` | 45 s | 120 s | A deliver_cycle can now block for up to ~90 s per leg. The keepalive must exceed the worst-case blocking time so the MQTT connection isn't dropped mid-move. |
+
+**No other firmware logic was changed.** The stepper movement is still entirely
+terminated by the limit switches (GPIO32 HOME, GPIO33 DUMP) via hardware
+interrupt + redundant poll. The step count is purely a dead-switch safety net.
+
+#### 2. `backend/app/state_machine.py`
+
+| Setting | Before | After | Rationale |
+|---------|--------|-------|-----------|
+| `stepper_timeout_s` default | 30 s | 180 s | A `deliver_cycle` does two full legs (HOME→DUMP + DUMP→HOME) plus a 5 s hold. At ~68 s per leg, the full cycle is ~141 s. The old 30 s timeout would have fired mid-cycle (though in this incident the control node's step-count cap triggered first). 180 s gives comfortable margin. |
+
+This is the code-level default; the setting can still be overridden via the
+SQLite `settings` table or the dashboard Settings page.
+
+#### 3. Documentation updates
+
+- **`HANDOFF.md`**: Updated `stepper_timeout_s=30` → `180` in the settings
+  table, and corrected the stale "time (8 s) + step-count cap" description to
+  "generous step-count cap" (there was never a time limit in the firmware; only
+  the step count backstop).
+- **`docs/behavior.md`**: Same corrections — `stepper_timeout_s=30` → `180`,
+  removed stale "8 s" time reference.
+- **`BEHAVIOUR.md`**: Updated the plain-English drum sensor description to
+  say "generous safety limit" instead of "about 8 seconds".
+
+### What was NOT changed
+
+- The stepper movement logic itself — still purely switch-terminated.
+- Limit switch pin assignments (GPIO32 HOME, GPIO33 DUMP) — unchanged.
+- Interrupt handlers (`isrHome`, `isrDump`) — unchanged.
+- `moveToSwitch()` logic — unchanged (interrupt flag + poll + step backstop).
+- All other firmware: solenoid, relay, buzzer, tamper, MPU, WiFi — untouched.
+- Backend state machine logic, OTP, MQTT bridge — untouched (only the default
+  timeout value changed).
+- Dashboard, cloud_sync, Supabase schema — untouched.
+
+### Deployment steps
+
+1. **Re-flash the control node** (COM13):
+   ```bash
+   arduino-cli compile --fqbn esp32:esp32:esp32 firmware/control_node
+   arduino-cli upload  --fqbn esp32:esp32:esp32 -p COM13 firmware/control_node
+   ```
+2. **Copy updated backend to the Pi** and restart:
+   ```bash
+   pscp backend/app/state_machine.py aryan@parcel.local:~/parcel/backend/app/
+   ssh aryan@parcel.local "sudo systemctl restart parcel-backend"
+   ```
+3. **Test:** Create a test OTP, enter it, open the door, close it, and verify
+   the drum completes the full deliver_cycle (HOME→DUMP→HOME) without stalling.
+   The stepper result should be `done`, not `stall`.
+
+### Verification
+
+After deployment, confirm in the dashboard Events log:
+- `stepper` event with `{"action":"deliver_cycle","result":"done"}` (not `stall`)
+- State transitions: `LOCKING` → `COMPLETE` → `READY` (no `ALARM`)

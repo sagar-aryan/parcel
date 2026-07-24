@@ -74,7 +74,7 @@ each time it re-arms, so normal settling during a delivery can't false-trigger.
 
 ## Stepper safety
 Motion is slow (~1.6k steps/s at 1/32 microstep) and **terminated by the limit
-switches** (hardware interrupt + a redundant poll). A **time (8 s) + step-count
+switches** (hardware interrupt + a redundant poll). A **generous step-count
 cap** aborts a move that never reaches its switch (dead/disconnected switch or a
 jam) and reports `stall`, which the Pi turns into an alarm — protection an
 interrupt alone can't give, since a dead switch never fires. On boot the control
@@ -93,7 +93,7 @@ node homes the drum so its position is always known.
 
 ## Tunable settings (SQLite `settings`, editable from the dashboard)
 `unlock_open_timeout_s=7` · `solenoid_pulse_ms=5000` · `door_open_timeout_s=120`
-· `stepper_timeout_s=30` · `photo_interval_s=10` · `gps_geofence_radius_m=50` ·
+· `stepper_timeout_s=180` · `photo_interval_s=10` · `gps_geofence_radius_m=50` ·
 `storage_cap_gb=20`. OTP: `OTP_MAX_ATTEMPTS=4`, `OTP_DEFAULT_TTL_MIN=480` (.env).
 
 ## Cameras

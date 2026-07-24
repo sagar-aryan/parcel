@@ -67,9 +67,11 @@
 
 // Motion tuning (slow; the LIMIT SWITCH is authoritative — a move runs until the
 // switch trips, with NO time limit. Only a generous step-count backstop remains
-// so a dead/miswired switch can't grind forever (~6 rev at 1/32 microstep).
+// so a dead/miswired switch can't grind forever.
+// The drum requires ~17 full motor revolutions (~108,800 microsteps at 1/32) to
+// travel HOME↔DUMP. The backstop is set to ~23 rev to give comfortable margin.
 #define STEP_PULSE_US     300  // half-period -> ~1.6k steps/s at 1/32 microstep
-#define STEP_MAX_STEPS  40000  // dead-switch backstop ONLY; never used for normal stops
+#define STEP_MAX_STEPS 150000  // dead-switch backstop ONLY; never used for normal stops
 #define DUMP_HOLD_MS     5000  // hold at DUMP so the parcel slides out
 #define PRESENT_SETTLE_MS 800  // pinch-safety pause before owner-present move
 
@@ -252,8 +254,9 @@ void connectWifi() {
 void connectMqtt() {
   net.setCACert(CA_CERT);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
-  mqtt.setKeepAlive(45);         // > the 8 s blocking stepper move, so a tray cycle
-                                 // can't lapse the keepalive and drop the broker link
+  mqtt.setKeepAlive(120);        // must exceed the longest blocking stepper move
+                                 // (~17 rev × 2 legs ≈ ~130 s worst-case deliver_cycle)
+                                 // so a tray cycle can't lapse the keepalive
   mqtt.setCallback(onMessage);
   while (!mqtt.connected()) {
     Serial.print("MQTT connect... ");

@@ -239,7 +239,7 @@ class StateMachine:
 
     async def _stepper_timeout(self):
         try:
-            secs = int(await db.get_setting("stepper_timeout_s", "30"))
+            secs = int(await db.get_setting("stepper_timeout_s", "180"))
             await asyncio.sleep(secs)
         except asyncio.CancelledError:
             return

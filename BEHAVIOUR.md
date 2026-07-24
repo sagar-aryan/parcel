@@ -171,8 +171,8 @@ You sign in with an email and password. The pages:
   moving, so a normal delivery won't trigger a false alarm. It switches back on,
   and re-learns the box's resting position, once the drum is home.
 - **A drum sensor fails or the drum jams.** The drum motion is slow and stops the
-  moment it reaches its end sensor. If it never reaches the sensor within about 8
-  seconds, it **stops itself** (rather than grinding) and raises an alarm.
+  moment it reaches its end sensor. If it never reaches the sensor within a
+  generous safety limit, it **stops itself** (rather than grinding) and raises an alarm.
 - **Power cut mid-use.** On power-up the box re-locks, returns the drum to its
   resting position, and — if an alarm was active — comes back in alarm.
 - **Internet/cloud goes down.** The box keeps working entirely on its own: codes,

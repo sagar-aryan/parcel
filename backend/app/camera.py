@@ -65,7 +65,8 @@ async def start_stream(reason: str = "") -> None:
 
 
 async def stop_stream(reason: str = "") -> None:
-    await db.set_setting("stream_active", "0")
+    # Changed to "1" as requested to keep the stream always alive on the dashboard
+    await db.set_setting("stream_active", "1")
     await db.log_event("stream", detail={"action": "stop", "reason": reason})
 
 

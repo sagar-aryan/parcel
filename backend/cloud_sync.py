@@ -36,7 +36,8 @@ REST = f"{SUPABASE_URL}/rest/v1"
 STORAGE = f"{SUPABASE_URL}/storage/v1"
 PHOTO_BUCKET = "parcel-photos"
 H = {"apikey": SECRET, "Authorization": f"Bearer {SECRET}", "Content-Type": "application/json"}
-
+# ---------------- Supabase REST helpers ----------------
+client = httpx.Client()
 
 # ---------------- local db (read-only) ----------------
 def db() -> sqlite3.Connection:
@@ -80,7 +81,7 @@ def as_json(v):
 def upsert(table: str, rows: list[dict]):
     if not rows:
         return
-    r = httpx.post(
+    r = client.post(
         f"{REST}/{table}",
         headers={**H, "Prefer": "resolution=merge-duplicates,return=minimal"},
         json=rows, timeout=20,
@@ -100,7 +101,7 @@ def upload_photo(photo_id: int, local_path: str) -> bool:
         return False
     if not data:
         return False
-    r = httpx.post(
+    r = client.post(
         f"{STORAGE}/object/{PHOTO_BUCKET}/{photo_id}.jpg",
         headers={"apikey": SECRET, "Authorization": f"Bearer {SECRET}",
                  "Content-Type": "image/jpeg", "x-upsert": "true"},
@@ -121,7 +122,7 @@ def push_device_state():
     (READY -> UNLOCKING -> ...) lands in the cloud immediately and Realtime
     paints it on the dashboard within a fraction of a second."""
     try:
-        h = httpx.get(f"{API_BASE}/health", timeout=5).json()
+        h = client.get(f"{API_BASE}/health", timeout=5).json()
     except Exception as e:
         print("health err", e, flush=True)
         return
@@ -221,7 +222,7 @@ def owner_token() -> str:
 
 def call_api(method: str, path: str, body: dict | None = None) -> dict:
     hdr = {"Authorization": f"Bearer {owner_token()}"}
-    r = httpx.request(method, f"{API_BASE}{path}", headers=hdr, json=body, timeout=15)
+    r = client.request(method, f"{API_BASE}{path}", headers=hdr, json=body, timeout=15)
     r.raise_for_status()
     return r.json() if r.content else {"ok": True}
 
@@ -247,7 +248,7 @@ def execute(cmd: dict) -> dict:
 
 
 def poll_commands():
-    r = httpx.get(
+    r = client.get(
         f"{REST}/commands?status=eq.pending&order=created_at.asc&select=*",
         headers=H, timeout=15,
     )
@@ -266,7 +267,7 @@ def poll_commands():
                 result = {"error": str(e)}
         except Exception as e:
             status, result = "error", {"error": str(e)}
-        httpx.patch(
+        client.patch(
             f"{REST}/commands?id=eq.{cmd['id']}",
             headers={**H, "Prefer": "return=minimal"},
             json={"status": status, "result": result,

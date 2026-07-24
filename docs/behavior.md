@@ -10,7 +10,7 @@ actuate. Pin wiring lives in [`../connections.md`](../connections.md).
 - **Control node** (ESP32 Dev, COM3) — 4-ch relay (solenoid / buzzer / light /
   spare), DRV8825 stepper + 2 limit switches, MPU6050 tamper. Obeys the Pi.
 - **Raspberry Pi** — FastAPI state machine, SQLite (source of truth), MQTT
-  broker (TLS 8883), MediaMTX cameras, Supabase cloud sync for the dashboard.
+  broker (TLS 8883), MediaMTX cameras (continuous stream), Supabase cloud sync (via persistent HTTP).
 
 ## Mechanism
 A rotating **drum** driven by the stepper. **HOME** (limit switch on GPIO32) is
@@ -32,11 +32,11 @@ light off · solenoid locked · buzzer off.
    - **Wrong** → buzzer **reject** (two chirps). **4th wrong code → ALARM** +
      the keypad is locked until the owner clears the alarm from the dashboard.
 3. Agent pulls the door within the pulse window. Hall reports `opened`:
-   - **light on (CH3)**, both cameras stream + a photo every 10 s, state
+   - **light on (CH3)**, photos are taken every 10 s (stream is continuous), state
      `WAIT_FOR_CLOSE`.
    - If not opened within **7 s** (5 s pulse + 2 s margin) → strike re-locks,
      the OTP is **released for re-use**, tamper re-armed, back to READY.
-4. Agent closes the door. Hall reports `closed`: light off, stream + photos
+4. Agent closes the door. Hall reports `closed`: light off, photos
    stop, state `LOCKING`. The spring re-locked mechanically; the Pi commands the
    **deliver cycle**: drum CCW → DUMP, **hold 5 s**, CW → HOME, driver disabled.
 5. Control node reports `stepper done` → OTP **consumed**, tamper **re-armed**,
@@ -46,10 +46,10 @@ light off · solenoid locked · buzzer off.
 ## Owner flow (fingerprint, ≤ 2 prints)
 1. Fingerprint match → LED green, tamper disarmed, strike pulsed 5 s,
    `WAIT_FOR_OPEN` (same 7 s window).
-2. Door opens → light on, cameras stream + photos, and the drum rotates
+2. Door opens → light on, photos are taken (stream is always on), and the drum rotates
    **CCW → DUMP** to present the stored parcels (the control node waits an
    800 ms settle after the door is open first, for pinch safety).
-3. Door closes → light off, stream/photos stop, drum returns **CW → HOME**,
+3. Door closes → light off, photos stop, drum returns **CW → HOME**,
    driver disabled, tamper re-armed, READY.
 
 ## Alarm
@@ -57,11 +57,11 @@ light off · solenoid locked · buzzer off.
 home · forced door (hall opens in READY with no active grant) · 4 wrong OTPs ·
 stepper stall / timeout · door open > 2 min.
 
-**Actions:** buzzer on · light on · cameras stream + photos (evidence) · owner
+**Actions:** buzzer on · light on · photos taken every 10s (evidence) · owner
 notified · the alarm is **persisted**, so an unacknowledged alarm survives a Pi
 reboot (it boots straight back into ALARM).
 
-**Clear:** dashboard "acknowledge" → buzzer + light off, stream/photos stop, OTP
+**Clear:** dashboard "acknowledge" → buzzer + light off, photos stop, OTP
 failure counter reset, an attempt to re-home the drum, tamper re-armed, READY.
 If the stall was a genuinely dead switch, the re-home stalls again and it stays
 in fault.
@@ -99,5 +99,11 @@ node homes the drum so its position is always known.
 ## Cameras
 Two USB webcams (`/dev/video0`, `/dev/video2`), MJPG 1280×720 transcoded to
 H264 **on demand** by MediaMTX (only while a viewer is connected), served over
-WebRTC at `cam.fuckinghell.xyz/cam0|cam1`. The Pi flips `stream_active` so the
-dashboard reveals the feed during an open door or an alarm.
+WebRTC at `cam.fuckinghell.xyz/cam0|cam1`. The Pi keeps `stream_active` enabled 
+constantly so the dashboard can always view the live feed in real-time.
+
+## Cloud Sync
+Supabase cloud sync is handled by a background Python worker running an event loop. 
+It utilizes a **persistent `httpx.Client()` HTTP connection pool** to communicate with 
+the Supabase REST API, eliminating connection handshakes and providing real-time 
+responsiveness to dashboard commands.

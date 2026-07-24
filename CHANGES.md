@@ -96,3 +96,22 @@ SQLite `settings` table or the dashboard Settings page.
 After deployment, confirm in the dashboard Events log:
 - `stepper` event with `{"action":"deliver_cycle","result":"done"}` (not `stall`)
 - State transitions: `LOCKING` → `COMPLETE` → `READY` (no `ALARM`)
+
+---
+
+## 2026-07-24 — Continuous camera streaming & Persistent cloud sync
+
+### Problem
+1. The user requested that the camera streams remain active continuously, rather than only turning on when the door is opened or during an alarm.
+2. The user noted that the cloud sync was establishing connections "again and again" between the system and the dashboard, causing high latency, and requested a more real-time and responsive sync mechanism.
+
+### Changes made
+
+#### 1. `backend/app/camera.py`
+Modified `stop_stream(reason)` to set `stream_active = 1` instead of `0`. This keeps the WHEP MediaMTX stream persistently active in the dashboard player without modifying the photo-capture logic (which continues to trigger only during `capture_all()` events).
+
+#### 2. `backend/cloud_sync.py`
+Replaced all individual stateless `httpx.post()`, `httpx.get()`, and `httpx.patch()` calls with a globally instantiated `client = httpx.Client()`. This enables connection pooling and HTTP keep-alive, meaning the script now reuses a single persistent TLS connection for the 0.5s polling loop instead of opening a new TCP socket every cycle. This eliminates handshake overhead and makes dashboard interactions nearly instantaneous.
+
+#### 3. Documentation
+Updated `docs/behavior.md`, `BEHAVIOUR.md`, and `CHANGES.md` to reflect that the stream is now continuous and that `cloud_sync.py` uses persistent connections.

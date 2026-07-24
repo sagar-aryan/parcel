@@ -49,19 +49,19 @@ internet connection only adds remote control and remote viewing.
 3. If the code is **correct**: the status light turns **green**, and the door lock
    **releases for 5 seconds** so the courier can pull the door open. (No buzzer on
    a correct code.)
-4. When the door opens, the **inside light turns on**, **both cameras start
-   streaming**, and the box **takes a photo every 10 seconds** as a record.
+4. When the door opens, the **inside light turns on** and the box **takes a 
+   photo every 10 seconds** as a record. (Live video streaming is always on).
 5. The courier puts the parcel in and **pushes the door shut** (it re-locks by
    itself — no button needed).
-6. Once closed, the light and cameras stop, and the **drum rotates to tip the
+6. Once closed, the light turns off, and the **drum rotates to tip the
    parcel into the sealed inner bin**, then returns to its resting position. The
    code is now **used up** and the box is locked again (light back to **red**).
 
 ### 2. The owner collects parcels (fingerprint)
 
 1. You **press your finger** on the reader.
-2. The lock **releases for 5 seconds**; you pull the door open. Light on, cameras
-   on, photos every 10 seconds — same as a delivery.
+2. The lock **releases for 5 seconds**; you pull the door open. Light on, photos
+   are taken (while you watch the live stream).
 3. With the door open, the **drum rotates to present the parcels** that have
    accumulated in the bin (after a brief safety pause so nothing moves while your
    hand is near it).
@@ -71,8 +71,8 @@ internet connection only adds remote control and remote viewing.
 ### 3. The owner opens the box remotely
 
 From the dashboard's **Overview** page you can press **Remote unlock**. This runs
-the same open sequence as a fingerprint unlock (5-second release, cameras, etc.).
-Useful for letting someone in while you watch the cameras.
+the same open sequence as a fingerprint unlock (5-second release, photos, etc.).
+Useful for letting someone in while you watch the live feed.
 
 ### 4. Something goes wrong → Alarm
 
@@ -86,14 +86,15 @@ The box goes into **ALARM** if any of these happen:
 - The drum **jams or a sensor fails** during a rotation.
 - The door is **left open too long** (more than 2 minutes).
 
-In alarm, the box **sounds the buzzer, turns on the light, starts the cameras and
-photo capture** (to record evidence), and **notifies you**. The alarm is
+In alarm, the box **sounds the buzzer, turns on the light, starts snapping photos every 
+10 seconds**, and immediately sends a push notification to your phone. It refuses all 
+unlock attempts until you acknowledge the alarm. The alarm is
 **remembered even through a power cut** — if the box loses power and comes back,
 it returns straight to the alarm until you clear it.
 
 **To clear an alarm:** press **Clear alarm** in the dashboard. The buzzer and
-light switch off, the cameras stop, the wrong-code counter resets, the box tries
-to return the drum to its resting position, and it goes back to normal. (If the
+light switch off, the photo-taking stops, the wrong-code counter resets, the box tries
+to re-home the drum, and the alarm is fully cleared. (If the
 alarm was caused by a genuinely broken drum sensor, it will fail to reset the drum
 and stay in fault until the hardware is fixed.)
 
@@ -114,7 +115,7 @@ You sign in with an email and password. The pages:
 - **GPS** — the box's latest location, its "home" spot and geofence radius,
   whether it's currently in place or MOVED, a button to **set the home spot to the
   current location**, and a link to view the position on a map.
-- **Live Camera** — real-time video from the two webcams.
+- **Live Camera** — real-time continuous video from the two webcams.
 - **Photos** — the record of captured photos (see the note under "What it does
   not do").
 - **Diagnostics** — whether the cloud link and messaging are healthy and how
@@ -150,9 +151,9 @@ You sign in with an email and password. The pages:
 - **Ready** — the normal resting state. Locked, light red, watching for tamper.
 - **Unlocking / waiting for the door to open** — a valid code or fingerprint was
   accepted; the lock is released for its 5-second window.
-- **Door open** — someone is accessing the box; cameras and photos are running.
+- **Door open** — someone is accessing the box; photos are currently being taken.
 - **Closing up** — the door was shut and the drum is doing its rotation.
-- **Alarm** — something is wrong; buzzer and cameras on until you clear it.
+- **Alarm** — something is wrong; buzzer and photos are active until you clear it.
 
 ---
 
@@ -206,6 +207,6 @@ You sign in with an email and password. The pages:
   fingerprint, or the owner's explicit remote unlock opens it. The two electronic
   units inside never act on their own; the Raspberry Pi brain makes every
   decision.
-- **It is not a general security camera system** — the cameras run during access
-  and alarms (and can be viewed live), not as a 24/7 recorder.
-```
+- **Live Video** — The box streams live video continuously so you can check on it 
+  at any time via the dashboard. However, it only stores photos when the door is 
+  opened or an alarm triggers, to preserve storage space.

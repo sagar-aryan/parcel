@@ -6,9 +6,11 @@
  *      when the network is flaky).
  *   2. Receive Web Push alarm alerts sent by the Pi's cloud_sync worker.
  */
-import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching'
+import {
+  precacheAndRoute, cleanupOutdatedCaches, createHandlerBoundToURL,
+} from 'workbox-precaching'
 import { clientsClaim } from 'workbox-core'
-import { registerRoute } from 'workbox-routing'
+import { registerRoute, NavigationRoute } from 'workbox-routing'
 import { CacheFirst } from 'workbox-strategies'
 import { ExpirationPlugin } from 'workbox-expiration'
 
@@ -20,6 +22,16 @@ self.skipWaiting()
 clientsClaim()
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
+
+/** SPA navigation fallback. react-router owns /camera, /otp, /profile … which
+ *  are not files, so every navigation must be answered with the precached
+ *  index.html. `generateSW` adds this automatically; `injectManifest` does not,
+ *  so without it a refresh on a sub-page fell through to the network. */
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL('index.html'), {
+    denylist: [/^\/api\//, /\/[^/?]+\.[^/]+$/],   // let real files and APIs through
+  }),
+)
 
 /** Captured photos, so an already-viewed image still opens offline.
  *  Signed URLs carry a one-time token in the query string, so the same picture

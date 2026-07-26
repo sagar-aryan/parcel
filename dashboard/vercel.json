@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "comment": "Single-page app: react-router owns /camera, /otp, /profile etc. Those paths are not files on disk, so a hard refresh or a shared deep link asked Vercel for a file that does not exist and got a 404. Rewrites are evaluated after the filesystem, so real assets (/assets/*, /sw.js, /manifest.webmanifest, icons) still serve normally.",
+      "source": "/((?!assets/).*)",
+      "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "comment": "The service worker must never be served stale, or a released fix cannot reach a device that already installed the app.",
+      "source": "/sw.js",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    }
+  ]
+}

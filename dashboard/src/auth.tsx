@@ -20,12 +20,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session)
-      setReady(true)
+    let done = false
+    const finish = () => {
+      if (!done) {
+        done = true
+        setReady(true)
+      }
+    }
+
+    supabase.auth
+      .getSession()
+      .then(({ data }) => setSession(data.session))
+      // A rejected getSession (expired/corrupt refresh token, or the network
+      // dying mid-refresh) must still let the app render. Without this the
+      // provider returns null forever and the whole page is blank, recoverable
+      // only by clearing site data.
+      .catch(() => setSession(null))
+      .finally(finish)
+
+    // Belt and braces: if the call neither resolves nor rejects, show the app
+    // anyway rather than an endless blank screen.
+    const bail = window.setTimeout(finish, 5000)
+
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => {
+      setSession(s)
+      finish()
     })
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
-    return () => sub.subscription.unsubscribe()
+    return () => {
+      window.clearTimeout(bail)
+      sub.subscription.unsubscribe()
+    }
   }, [])
 
   const login = async (email: string, password: string) => {

@@ -113,6 +113,56 @@ def upload_photo(photo_id: int, local_path: str) -> bool:
     return True
 
 
+# ---------------- TURN credentials (live camera relay) ----------------
+# WebRTC media is UDP; the Cloudflare tunnel only carries TCP/HTTP, so a viewer
+# outside the locker's LAN needs a TURN relay. We mint short-lived credentials
+# here (the API token stays on the Pi) and publish only the resulting ICE server
+# list to Supabase for the dashboard.
+CF_TURN_KEY_ID = os.getenv("CF_TURN_KEY_ID", "")
+CF_TURN_API_TOKEN = os.getenv("CF_TURN_API_TOKEN", "")
+TURN_TTL_S = 86400          # credential lifetime requested from Cloudflare
+_turn_next_refresh = 0.0
+
+
+def refresh_turn() -> None:
+    """Re-mint TURN credentials well before they expire. Best-effort."""
+    global _turn_next_refresh
+    if not (CF_TURN_KEY_ID and CF_TURN_API_TOKEN):
+        return
+    if time.time() < _turn_next_refresh:
+        return
+    # Retry in 10 min if this attempt fails, rather than hammering the API.
+    _turn_next_refresh = time.time() + 600
+
+    try:
+        r = client.post(
+            f"https://rtc.live.cloudflare.com/v1/turn/keys/{CF_TURN_KEY_ID}"
+            f"/credentials/generate-ice-servers",
+            headers={"Authorization": f"Bearer {CF_TURN_API_TOKEN}",
+                     "Content-Type": "application/json"},
+            json={"ttl": TURN_TTL_S}, timeout=20,
+        )
+        if r.status_code >= 300:
+            print(f"[turn] mint failed {r.status_code}: {r.text[:160]}", flush=True)
+            return
+        ice = r.json().get("iceServers")
+        if not ice:
+            print(f"[turn] unexpected response: {r.text[:160]}", flush=True)
+            return
+        servers = ice if isinstance(ice, list) else [ice]
+        expires = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=TURN_TTL_S)
+        upsert("turn_credentials", [{
+            "id": 1, "ice_servers": servers,
+            "expires_at": expires.isoformat(),
+            "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        }])
+        # Refresh at half the TTL so a credential is never close to expiring.
+        _turn_next_refresh = time.time() + TURN_TTL_S / 2
+        print("[turn] credentials refreshed", flush=True)
+    except Exception as e:
+        print(f"[turn] error: {e}", flush=True)
+
+
 # ---------------- Web Push (alarm alerts) ----------------
 # The Pi is the push sender: no third-party service and no Edge Function to
 # deploy. Subscriptions are written by the dashboard into `push_subscriptions`;
@@ -378,6 +428,10 @@ def main():
                 push_small()
             except Exception as e:
                 print("small error:", e, flush=True)
+            try:
+                refresh_turn()    # no-ops until it is actually due
+            except Exception as e:
+                print("turn error:", e, flush=True)
         i += 1
         time.sleep(0.5)
 

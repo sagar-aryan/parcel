@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { IconCamera, IconRefresh } from '../components/Icons'
+import { api } from '../api'
 
 const CAM_BASE: string = (import.meta as any).env?.VITE_CAMERA_BASE || ''
 
@@ -13,7 +14,15 @@ type Status = 'connecting' | 'live' | 'retrying' | 'error'
  *      tab returns from the background, or the network flaps;
  *    - a watchdog restarts the stream if bytes stop arriving while the
  *      connection still claims to be "connected" (a silent freeze). */
-function WhepPlayer({ path, label }: { path: string; label: string }) {
+function WhepPlayer({
+  path,
+  label,
+  iceServers,
+}: {
+  path: string
+  label: string
+  iceServers: RTCIceServer[]
+}) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const pcRef = useRef<RTCPeerConnection | null>(null)
   const resourceRef = useRef<string | null>(null)
@@ -42,7 +51,9 @@ function WhepPlayer({ path, label }: { path: string; label: string }) {
     setStatus(retryRef.current > 0 ? 'retrying' : 'connecting')
 
     const pc = new RTCPeerConnection({
-      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      // TURN relay included when the Pi has published credentials — required
+      // whenever the viewer is not on the locker's own LAN.
+      iceServers,
       // Pre-gather a few candidates so the offer is ready sooner.
       iceCandidatePoolSize: 4,
     })
@@ -88,7 +99,7 @@ function WhepPlayer({ path, label }: { path: string; label: string }) {
       scheduleRetry()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [path, teardown])
+  }, [path, teardown, iceServers])
 
   const scheduleRetry = useCallback(() => {
     if (deadRef.current) return
@@ -195,16 +206,37 @@ function WhepPlayer({ path, label }: { path: string; label: string }) {
 }
 
 export default function Camera() {
+  // Resolve ICE servers before opening any peer connection, so the very first
+  // attempt already carries the TURN relay instead of failing and retrying.
+  const [ice, setIce] = useState<RTCIceServer[] | null>(null)
+  useEffect(() => {
+    let dead = false
+    api
+      .iceServers()
+      .then((s) => !dead && setIce(s))
+      .catch(() => !dead && setIce([{ urls: 'stun:stun.l.google.com:19302' }]))
+    return () => {
+      dead = true
+    }
+  }, [])
+
   return (
     <div>
       <h1 className="page-title">Live Camera</h1>
       <p className="page-sub">Realtime WebRTC view from both cameras.</p>
 
       {CAM_BASE ? (
-        <div className="cam-grid">
-          <WhepPlayer path="cam0" label="Cam 0" />
-          <WhepPlayer path="cam1" label="Cam 1" />
-        </div>
+        !ice ? (
+          <div className="cam-grid">
+            <div className="cam-tile" />
+            <div className="cam-tile" />
+          </div>
+        ) : (
+          <div className="cam-grid">
+            <WhepPlayer path="cam0" label="Cam 0" iceServers={ice} />
+            <WhepPlayer path="cam1" label="Cam 1" iceServers={ice} />
+          </div>
+        )
       ) : (
         <div className="card">
           <div className="empty">

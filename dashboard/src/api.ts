@@ -115,6 +115,17 @@ export const api = {
     if (error) throw new Error(error.message)
     return data.map((r: any) => ({ ...r, taken_at: fmt(r.taken_at)! }))
   },
+  /** ICE servers for the live camera. The Pi publishes short-lived TURN
+   *  credentials here; without them WebRTC media only works on the locker's
+   *  own LAN. Falls back to plain STUN so the LAN case still works. */
+  async iceServers(): Promise<RTCIceServer[]> {
+    const fallback: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+    const { data, error } = await supabase
+      .from('turn_credentials').select('ice_servers').eq('id', 1).maybeSingle()
+    if (error || !data?.ice_servers) return fallback
+    const list = data.ice_servers as RTCIceServer[]
+    return Array.isArray(list) && list.length > 0 ? list : fallback
+  },
   async settings(): Promise<Setting[]> {
     const { data, error } = await supabase.from('settings').select('key,value').order('key')
     if (error) throw new Error(error.message)

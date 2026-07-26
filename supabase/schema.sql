@@ -113,6 +113,22 @@ alter table public.push_subscriptions enable row level security;
 create policy "owner manage push subs" on public.push_subscriptions
   for all to authenticated using (true) with check (true);
 
+-- ---------------- TURN credentials (live camera relay) ----------------
+-- WebRTC media is UDP and cannot cross the Cloudflare tunnel, so viewing the
+-- cameras away from the locker's own LAN needs a TURN relay. The Pi mints
+-- short-lived credentials from the Cloudflare Realtime TURN API (the API token
+-- never leaves the Pi) and parks them here for the dashboard to read.
+create table if not exists public.turn_credentials (
+  id          int primary key default 1,
+  ice_servers jsonb not null,
+  expires_at  timestamptz,
+  updated_at  timestamptz not null default now(),
+  constraint one_row_turn check (id = 1)
+);
+alter table public.turn_credentials enable row level security;
+create policy "owner read turn" on public.turn_credentials
+  for select to authenticated using (true);
+
 -- ---------------- Storage: private photo bucket ----------------
 -- The Pi uploads lid-open JPEGs to the private `parcel-photos` bucket with the
 -- SECRET key. Let the logged-in owner (authenticated role) read them so the

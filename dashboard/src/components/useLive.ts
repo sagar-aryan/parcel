@@ -1,6 +1,32 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { supabase } from '../supabase'
 
+/** djb2 — enough to tell two query functions apart, not a security hash. */
+function hash(s: string): string {
+  let h = 5381
+  for (let i = 0; i < s.length; i++) h = (((h << 5) + h) ^ s.charCodeAt(i)) >>> 0
+  return h.toString(36)
+}
+
+// Bumped when the cache key scheme changes, so entries written by an older
+// scheme are ignored rather than misread. v1 keyed on the table alone, which
+// collided whenever two hooks read the same table (photos list vs photo count)
+// and handed one hook the other's data.
+const CACHE_PREFIX = 'plv2:'
+
+let purged = false
+function purgeLegacy() {
+  if (purged) return
+  purged = true
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith('live:'))
+      .forEach((k) => localStorage.removeItem(k))
+  } catch {
+    /* best effort */
+  }
+}
+
 /**
  * Fetch once, then re-run `fn` whenever any of `tables` changes via Supabase
  * Realtime (websocket push) — so the UI updates the instant the Pi mirrors new
@@ -21,10 +47,15 @@ export function useLive<T>(
   const chName = useRef('live-' + Math.random().toString(36).slice(2)).current
 
   // Last-known data survives a reload with no network, so the installed app
-  // opens showing real content instead of an error screen. Cache is keyed by
-  // the tables + deps this hook reads, and is only a fallback — a successful
-  // fetch always wins.
-  const cacheKey = 'live:' + tables.join(',') + ':' + JSON.stringify(deps)
+  // opens showing real content instead of an error screen. Only a fallback —
+  // a successful fetch always wins.
+  //
+  // The key must identify the QUERY, not just the table: two hooks reading the
+  // same table return different shapes (a list of photos vs a count of them),
+  // and sharing a key fed one hook the other's data. Hashing the function's
+  // source separates them, while two genuinely identical queries still share.
+  const fnKey = useRef(hash(String(fn))).current
+  const cacheKey = CACHE_PREFIX + tables.join(',') + ':' + fnKey + ':' + JSON.stringify(deps)
 
   const run = useCallback(async () => {
     try {
@@ -44,14 +75,15 @@ export function useLive<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey])
 
-  // Hydrate synchronously on first mount so there is no blank flash offline.
+  // Hydrate on first mount so there is no blank flash offline.
   useEffect(() => {
+    purgeLegacy()
     if (data !== null) return
     try {
       const raw = localStorage.getItem(cacheKey)
       if (raw) setData(JSON.parse(raw) as T)
     } catch {
-      /* ignore corrupt cache */
+      localStorage.removeItem(cacheKey)   // corrupt entry: drop it, don't retry
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cacheKey])

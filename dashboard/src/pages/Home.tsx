@@ -182,7 +182,11 @@ export default function Home() {
         </div>
         <div className="tile">
           <div className="label">Photos</div>
-          <div className="tile-val">{photoCount.data ?? '—'}</div>
+          {/* Guard the type: rendering a non-primitive here would unmount the
+              whole app with "Objects are not valid as a React child". */}
+          <div className="tile-val">
+            {typeof photoCount.data === 'number' ? photoCount.data : '—'}
+          </div>
         </div>
       </div>
 

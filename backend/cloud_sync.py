@@ -68,6 +68,14 @@ def to_ts(s):
     return s.replace(" ", "T") + "+00:00" if "T" not in s else s
 
 
+def col(row, name):
+    """Read a column that may not exist yet on an un-migrated database."""
+    try:
+        return row[name]
+    except (IndexError, KeyError):
+        return None
+
+
 def as_json(v):
     if v is None:
         return None
@@ -374,7 +382,7 @@ def push_small():
         otp = con.execute("SELECT * FROM otp").fetchall()
         upsert("otp", [{
             "id": r["id"], "courier": r["courier"], "label": r["label"],
-            "status": r["status"], "attempts": r["attempts"],
+            "code": col(r, "code"), "status": r["status"], "attempts": r["attempts"],
             "created_at": to_ts(r["created_at"]), "expires_at": to_ts(r["expires_at"]),
             "consumed_at": to_ts(r["consumed_at"]),
         } for r in otp])

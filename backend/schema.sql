@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS otp (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   code_hash   TEXT NOT NULL,
+  code        TEXT,                                 -- plaintext ONLY while usable; wiped on use/expiry/cancel
   courier     TEXT,                                 -- amazon / flipkart / ...
   label       TEXT,                                 -- parcel description
   status      TEXT NOT NULL DEFAULT 'active',       -- active / used / expired / cancelled

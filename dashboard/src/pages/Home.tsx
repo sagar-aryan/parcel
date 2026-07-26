@@ -17,7 +17,7 @@ const NICE: Record<string, string> = {
   ALARM: 'Alarm', ERROR: 'Error', OFFLINE: 'Offline',
 }
 const tone = (s: string) =>
-  s === 'ALARM' || s === 'ERROR' ? 'red' : s === 'OFFLINE' ? 'amber'
+  s === 'ALARM' || s === 'ERROR' ? 'red' : s === 'OFFLINE' ? 'mute'
     : s === 'READY' ? 'green' : 'blue'
 const statusWord = (s: string) =>
   s === 'ALARM' ? 'Breach' : s === 'ERROR' ? 'Fault' : s === 'OFFLINE' ? 'No contact'
@@ -51,7 +51,7 @@ function summarize(e: EventRow): string {
 }
 
 export default function Home() {
-  const { email } = useAuth()
+  const { name: displayName, email } = useAuth()
   const health = useLive(() => api.health(), ['device_state'])
   const otps = useLive(() => api.listOtp(), ['otp'])
   const events = useLive(() => api.events(6), ['events'])
@@ -65,7 +65,8 @@ export default function Home() {
   const offline = !!health.data?.offline
   const activeOtps = (otps.data || []).filter((o) => o.status === 'active').length
   const shots = (photos.data || []).filter((p) => p.uploaded).slice(0, 4)
-  const name = (email || '').split('@')[0] || 'there'
+  // Prefer the name the owner chose; an email local-part is not a name.
+  const name = displayName || 'there'
 
   const key = shots.map((p) => p.id).join(',')
   useEffect(() => {
@@ -102,9 +103,8 @@ export default function Home() {
       {msg && <div className={`notice ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div>}
 
       {offline && (
-        <div className="notice warn">
-          <b>Locker offline.</b> No contact with the Pi since {agoText(health.data?.updated_at)}.
-          Readings below are the last known values, not live — controls are disabled.
+        <div className="notice mute">
+          <b>Locker offline</b> · last seen {agoText(health.data?.updated_at)}
         </div>
       )}
 
@@ -114,6 +114,11 @@ export default function Home() {
           <div>
             <div className="hero-greet">{greeting()},</div>
             <div className="hero-name">{name} 👋</div>
+            {!displayName && (
+              <Link to="/profile" className="muted" style={{ fontSize: 12.5, textDecoration: 'underline' }}>
+                Set your name
+              </Link>
+            )}
           </div>
           <Link to="/otp" className="btn soft sm">
             <IconPlus s={16} /> New code
@@ -121,7 +126,12 @@ export default function Home() {
         </div>
 
         <div className="hero-row">
-          <div className="hero-state">{NICE[state] || state}</div>
+          <div
+            className="hero-state"
+            style={offline ? { color: 'var(--muted)' } : undefined}
+          >
+            {NICE[state] || state}
+          </div>
           <div className="hero-meta">
             <div className="label">System</div>
             <span className={`pill ${tone(state)}`} style={{ marginTop: 5 }}>

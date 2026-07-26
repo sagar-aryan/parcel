@@ -30,6 +30,21 @@ export default defineConfig({
                     { src: 'icon-192-maskable.png', sizes: '192x192', type: 'image/png', purpose: 'maskable' },
                     { src: 'icon-512-maskable.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
                 ],
+                // Long-press the installed icon to jump straight to a task.
+                shortcuts: [
+                    {
+                        name: 'New access code', short_name: 'New code', url: '/otp',
+                        icons: [{ src: 'icon-192.png', sizes: '192x192' }],
+                    },
+                    {
+                        name: 'Live camera', short_name: 'Camera', url: '/camera',
+                        icons: [{ src: 'icon-192.png', sizes: '192x192' }],
+                    },
+                    {
+                        name: 'Activity', short_name: 'Activity', url: '/activity',
+                        icons: [{ src: 'icon-192.png', sizes: '192x192' }],
+                    },
+                ],
             },
             injectManifest: {
                 globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],

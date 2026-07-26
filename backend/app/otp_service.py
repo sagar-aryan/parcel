@@ -1,7 +1,12 @@
-"""OTP lifecycle: create (hashed), verify (single-use), consume, expire.
+"""OTP lifecycle: create, verify (single-use), consume, expire.
 
-OTPs are never stored in plaintext. A verified OTP is 'reserved' by the state
-machine and only marked 'used' after a full open->close cycle completes.
+Codes are matched against a bcrypt hash, which is what verification always
+uses. The plaintext is additionally kept while a code is still usable so the
+owner can re-read a code they already handed out, and is wiped the instant the
+code becomes used/expired/cancelled — a spent code leaves nothing to steal.
+
+A verified OTP is 'reserved' by the state machine and only marked 'used' after
+a full open->close cycle completes.
 """
 import datetime as dt
 import secrets
@@ -54,9 +59,9 @@ async def create_otp(code: str | None, courier: str | None,
     expires = _iso(_now() + dt.timedelta(minutes=ttl))
     code_hash = _hash(code)
     otp_id = await db.execute(
-        "INSERT INTO otp(code_hash,courier,label,status,expires_at) "
-        "VALUES (?,?,?, 'active', ?)",
-        (code_hash, courier, label, expires),
+        "INSERT INTO otp(code_hash,code,courier,label,status,expires_at) "
+        "VALUES (?,?,?,?, 'active', ?)",
+        (code_hash, code, courier, label, expires),
     )
     await db.log_event("otp", detail={"action": "created", "otp_id": otp_id,
                                       "courier": courier, "label": label})
@@ -65,7 +70,7 @@ async def create_otp(code: str | None, courier: str | None,
 
 async def _expire_stale() -> None:
     await db.execute(
-        "UPDATE otp SET status='expired' "
+        "UPDATE otp SET status='expired', code=NULL "
         "WHERE status='active' AND expires_at IS NOT NULL AND expires_at < ?",
         (_iso(_now()),),
     )
@@ -99,7 +104,7 @@ async def verify_otp(code: str) -> dict | None:
 async def consume_otp(otp_id: int) -> None:
     """Mark an OTP fully used after the open->close cycle completes."""
     await db.execute(
-        "UPDATE otp SET status='used', consumed_at=? WHERE id=?",
+        "UPDATE otp SET status='used', consumed_at=?, code=NULL WHERE id=?",
         (_iso(_now()), otp_id),
     )
     await db.log_event("otp", detail={"action": "consumed", "otp_id": otp_id})
@@ -115,7 +120,7 @@ async def release_otp(otp_id: int) -> None:
 
 async def list_otps(limit: int = 50) -> list[dict]:
     rows = await db.fetchall(
-        "SELECT id,courier,label,status,attempts,created_at,expires_at,consumed_at "
+        "SELECT id,code,courier,label,status,attempts,created_at,expires_at,consumed_at "
         "FROM otp ORDER BY id DESC LIMIT ?",
         (limit,),
     )
@@ -123,4 +128,6 @@ async def list_otps(limit: int = 50) -> list[dict]:
 
 
 async def cancel_otp(otp_id: int) -> None:
-    await db.execute("UPDATE otp SET status='cancelled' WHERE id=?", (otp_id,))
+    await db.execute(
+        "UPDATE otp SET status='cancelled', code=NULL WHERE id=?", (otp_id,)
+    )

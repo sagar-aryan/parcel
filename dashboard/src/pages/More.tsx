@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { enablePush, disablePush, pushState, PushState } from '../push'
 import {
-  IconPin, IconPulse, IconSettings, IconLogout, IconChevron, IconBell, IconImage,
+  IconPin, IconPulse, IconSettings, IconLogout, IconChevron, IconBell, IconImage, IconUser,
 } from '../components/Icons'
 
 const rows = [
+  { to: '/profile', label: 'Profile', sub: 'Name, password, alerts', Icon: IconUser },
   { to: '/gps', label: 'Location', sub: 'Geofence & anti-move', Icon: IconPin },
   { to: '/activity?tab=photos', label: 'Photos', sub: 'Captured images', Icon: IconImage },
   { to: '/diagnostics', label: 'Diagnostics', sub: 'Cloud, MQTT & state', Icon: IconPulse },

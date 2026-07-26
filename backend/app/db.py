@@ -18,6 +18,26 @@ async def connect() -> None:
     await _conn.execute("PRAGMA journal_mode=WAL;")
     await _conn.execute("PRAGMA foreign_keys=ON;")
     await _conn.commit()
+    await _migrate()
+
+
+async def _migrate() -> None:
+    """Additive, idempotent migrations, so an existing database picks up new
+    columns without being recreated. schema.sql uses CREATE TABLE IF NOT
+    EXISTS, which silently does nothing once a table is already there."""
+    cur = await _conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='otp'"
+    )
+    if not await cur.fetchone():
+        return                      # fresh database; schema.sql will create it
+    cur = await _conn.execute("PRAGMA table_info(otp)")
+    cols = {r[1] for r in await cur.fetchall()}
+    if "code" not in cols:
+        # Plaintext of a *pending* code, so the owner can re-read it while the
+        # delivery is outstanding. Cleared the moment the code stops being
+        # usable, so a spent code leaves nothing to steal.
+        await _conn.execute("ALTER TABLE otp ADD COLUMN code TEXT")
+        await _conn.commit()
 
 
 async def close() -> None:

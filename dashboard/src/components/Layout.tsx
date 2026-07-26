@@ -1,8 +1,10 @@
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { useEffect } from 'react'
+import { NavLink, Outlet, useLocation, Link } from 'react-router-dom'
 import { useAuth } from '../auth'
 import { useLive } from './useLive'
 import { api } from '../api'
 import InstallBanner from './InstallBanner'
+import PullToRefresh from './PullToRefresh'
 import {
   IconHome, IconCamera, IconKey, IconActivity, IconMore, IconBell, IconRefresh,
   IconBox, IconPin, IconPulse, IconSettings, IconLogout,
@@ -29,20 +31,29 @@ const desktopNav = [
 ]
 
 export default function Layout() {
-  const { logout, email } = useAuth()
+  const { logout, email, name } = useAuth()
   const { pathname } = useLocation()
   const health = useLive(() => api.health(), ['device_state'])
   const alarm = health.data?.state === 'ALARM'
   const offline = !!health.data?.offline
-  const initial = (email || '?').charAt(0).toUpperCase()
+  const initial = (name || email || '?').charAt(0).toUpperCase()
+
+  // Badge the installed app's icon while an alarm stands, so a glance at the
+  // home screen shows something is wrong without opening the app.
+  useEffect(() => {
+    const nav = navigator as any
+    if (!nav.setAppBadge) return
+    if (alarm) nav.setAppBadge(1).catch(() => {})
+    else nav.clearAppBadge?.().catch(() => {})
+  }, [alarm])
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">
+        <Link className="brand" to="/">
           <span className="brand-mark"><IconBox s={17} /></span>
           <span>Parcel Locker</span>
-        </div>
+        </Link>
         <nav className="nav">
           {desktopNav.map(({ to, label, Icon }) => (
             <NavLink key={to} to={to} end={to === '/'}>
@@ -60,13 +71,13 @@ export default function Layout() {
 
       <div style={{ flex: 1, minWidth: 0 }}>
         <header className="appbar">
-          <span className="brand">
+          <Link className="brand" to="/" aria-label="Home">
             <span className="brand-mark"><IconBox s={17} /></span>
             <span>Parcel Locker</span>
-          </span>
+          </Link>
           <span className="spacer" />
           {offline && (
-            <span className="pill amber" title="No heartbeat from the Pi">
+            <span className="pill mute" title="No heartbeat from the Pi">
               <span className="led" />
               Offline
             </span>
@@ -87,13 +98,15 @@ export default function Layout() {
             <IconBell s={19} />
             {alarm && <span className="badge-dot" />}
           </NavLink>
-          <NavLink to="/more" className="avatar" aria-label="Account">
+          <NavLink to="/profile" className="avatar" aria-label="Your profile">
             {initial}
           </NavLink>
         </header>
 
         <main className="main">
-          <Outlet />
+          <PullToRefresh onRefresh={() => health.refresh()}>
+            <Outlet />
+          </PullToRefresh>
         </main>
       </div>
 

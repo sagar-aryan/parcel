@@ -5,6 +5,10 @@ import { supabase } from './supabase'
 interface AuthCtx {
   authed: boolean
   email?: string
+  /** Owner-chosen display name. Never derived from the email address — a
+   *  mailbox is not a name, and "subs.creative.studio" reads badly as one. */
+  name?: string
+  setName: (n: string) => Promise<void>
   login: (email: string, password: string) => Promise<void>
   logout: () => void
 }
@@ -32,11 +36,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.signOut()
   }
 
+  // Stored in Supabase user metadata so it follows the account to any device,
+  // rather than living in one browser's localStorage.
+  const setName = async (n: string) => {
+    const { data, error } = await supabase.auth.updateUser({ data: { display_name: n } })
+    if (error) throw new Error(error.message)
+    if (data.user) {
+      setSession((s) => (s ? ({ ...s, user: data.user } as Session) : s))
+    }
+  }
+
   if (!ready) return null // avoid auth flicker on first paint
 
   return (
     <Ctx.Provider
-      value={{ authed: !!session, email: session?.user?.email, login, logout }}
+      value={{
+        authed: !!session,
+        email: session?.user?.email,
+        name: (session?.user?.user_metadata as any)?.display_name || undefined,
+        setName,
+        login,
+        logout,
+      }}
     >
       {children}
     </Ctx.Provider>

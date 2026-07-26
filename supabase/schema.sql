@@ -39,6 +39,7 @@ create table if not exists public.gps (
 
 create table if not exists public.otp (
   id          bigint primary key,
+  code        text,        -- present only while the code is still usable
   courier     text,
   label       text,
   status      text,

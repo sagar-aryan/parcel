@@ -7,6 +7,7 @@ import Home from './pages/Home'
 import Otp from './pages/Otp'
 import Activity from './pages/Activity'
 import More from './pages/More'
+import Profile from './pages/Profile'
 import Gps from './pages/Gps'
 import Camera from './pages/Camera'
 import Diagnostics from './pages/Diagnostics'
@@ -33,6 +34,7 @@ export default function App() {
         <Route path="/camera" element={<Camera />} />
         <Route path="/activity" element={<Activity />} />
         <Route path="/more" element={<More />} />
+        <Route path="/profile" element={<Profile />} />
         <Route path="/gps" element={<Gps />} />
         <Route path="/diagnostics" element={<Diagnostics />} />
         <Route path="/settings" element={<Settings />} />

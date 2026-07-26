@@ -111,6 +111,11 @@ export const IconBox = ({ s = 20, className }: P) => (
     <path d="m21 8-9-5-9 5v8l9 5 9-5z" /><path d="m3 8 9 5 9-5M12 13v8" />
   </svg>
 )
+export const IconUser = ({ s = 20, className }: P) => (
+  <svg {...base(s)} className={className}>
+    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" />
+  </svg>
+)
 export const IconDownload = ({ s = 20, className }: P) => (
   <svg {...base(s)} className={className}>
     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />

@@ -62,6 +62,8 @@ async function runCommand(type: string, payload: Record<string, any> = {}): Prom
 
 export interface OtpRow {
   id: number; courier: string | null; label: string | null; status: string
+  /** Plaintext, present only while the code is still usable. */
+  code?: string | null
   attempts: number; created_at: string | null; expires_at: string | null; consumed_at: string | null
 }
 export interface EventRow {

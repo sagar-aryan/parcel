@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { IconCamera, IconRefresh } from '../components/Icons'
 import { api } from '../api'
+import { useLive } from '../components/useLive'
 
 const CAM_BASE: string = (import.meta as any).env?.VITE_CAMERA_BASE || ''
 
@@ -206,10 +207,17 @@ function WhepPlayer({
 }
 
 export default function Camera() {
+  // Don't open peer connections to a locker that isn't there. Without this the
+  // players sit in an endless connect/backoff loop against a dead host, which
+  // just burns battery and shows a misleading "connecting…" forever.
+  const health = useLive(() => api.health(), ['device_state'])
+  const offline = !!health.data?.offline
+
   // Resolve ICE servers before opening any peer connection, so the very first
   // attempt already carries the TURN relay instead of failing and retrying.
   const [ice, setIce] = useState<RTCIceServer[] | null>(null)
   useEffect(() => {
+    if (offline) return
     let dead = false
     api
       .iceServers()
@@ -218,14 +226,24 @@ export default function Camera() {
     return () => {
       dead = true
     }
-  }, [])
+  }, [offline])
 
   return (
     <div>
       <h1 className="page-title">Live Camera</h1>
       <p className="page-sub">Realtime WebRTC view from both cameras.</p>
 
-      {CAM_BASE ? (
+      {offline ? (
+        <div className="card">
+          <div className="empty">
+            <div className="empty-ico"><IconCamera s={30} /></div>
+            <div style={{ fontWeight: 600, color: 'var(--ink)' }}>Locker offline</div>
+            <div style={{ marginTop: 4 }}>
+              The cameras will appear here once the locker is back online.
+            </div>
+          </div>
+        </div>
+      ) : CAM_BASE ? (
         !ice ? (
           <div className="cam-grid">
             <div className="cam-tile" />

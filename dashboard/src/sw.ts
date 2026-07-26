@@ -8,6 +8,9 @@
  */
 import { precacheAndRoute, cleanupOutdatedCaches } from 'workbox-precaching'
 import { clientsClaim } from 'workbox-core'
+import { registerRoute } from 'workbox-routing'
+import { CacheFirst } from 'workbox-strategies'
+import { ExpirationPlugin } from 'workbox-expiration'
 
 declare const self: ServiceWorkerGlobalScope & {
   __WB_MANIFEST: Array<{ url: string; revision: string | null }>
@@ -17,6 +20,24 @@ self.skipWaiting()
 clientsClaim()
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
+
+/** Captured photos, so an already-viewed image still opens offline.
+ *  Signed URLs carry a one-time token in the query string, so the same picture
+ *  arrives under a different URL each time — cache by path only, or every
+ *  request would miss. */
+registerRoute(
+  ({ url }) => url.pathname.includes('/storage/v1/object/sign/parcel-photos/'),
+  new CacheFirst({
+    cacheName: 'parcel-photos',
+    plugins: [
+      {
+        cacheKeyWillBeUsed: async ({ request }) =>
+          new URL(request.url).origin + new URL(request.url).pathname,
+      },
+      new ExpirationPlugin({ maxEntries: 200, maxAgeSeconds: 60 * 60 * 24 * 30 }),
+    ],
+  }),
+)
 
 interface AlarmPayload {
   title?: string
@@ -46,7 +67,14 @@ self.addEventListener('push', (event: PushEvent) => {
     data: { url: p.url || '/' },
   } as NotificationOptions
 
-  event.waitUntil(self.registration.showNotification(title, options))
+  event.waitUntil(
+    Promise.all([
+      self.registration.showNotification(title, options),
+      // Badge the app icon too, so the home screen shows something is wrong
+      // even if the notification is swiped away.
+      (self.navigator as any).setAppBadge?.(1).catch(() => {}),
+    ]),
+  )
 })
 
 self.addEventListener('notificationclick', (event: NotificationEvent) => {

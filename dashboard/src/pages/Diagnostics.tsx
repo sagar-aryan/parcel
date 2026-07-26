@@ -1,10 +1,11 @@
 import { useLive } from '../components/useLive'
-import { api } from '../api'
+import { api, agoText } from '../api'
 import StatePill from '../components/StatePill'
 
 export default function Diagnostics() {
   const health = useLive(() => api.health(), ['device_state'])
   const events = useLive(() => api.events(200), ['events'])
+  const offline = !!health.data?.offline
 
   const counts: Record<string, number> = {}
   for (const e of events.data || []) counts[e.type] = (counts[e.type] || 0) + 1
@@ -16,28 +17,33 @@ export default function Diagnostics() {
 
       <div className="grid cols-3">
         <div className="card">
-          <h3>Cloud (Supabase)</h3>
-          <span className={`pill ${health.error ? 'red' : 'green'}`}>
+          <h3>Locker (Pi)</h3>
+          <span className={`pill ${offline ? 'amber' : 'green'}`}>
             <span className="led" />
-            {health.error ? 'Unreachable' : 'Online'}
+            {offline ? 'Offline' : 'Online'}
           </span>
           <div className="muted" style={{ marginTop: 8 }}>
-            <code className="mono">{api.base}</code>
+            last heartbeat {agoText(health.data?.updated_at)}
           </div>
         </div>
         <div className="card">
           <h3>State machine</h3>
           <StatePill state={health.data?.state || '—'} />
           <div className="muted" style={{ marginTop: 8 }}>
-            mirror updated: {health.data?.updated_at ? new Date(health.data.updated_at).toLocaleTimeString() : '—'}
+            {offline
+              ? `last known: ${health.data?.last_state || '—'}`
+              : `mirror updated: ${health.data?.updated_at ? new Date(health.data.updated_at).toLocaleTimeString() : '—'}`}
           </div>
         </div>
         <div className="card">
           <h3>MQTT</h3>
-          <span className={`pill ${health.data?.mqtt ? 'green' : 'red'}`}>
+          <span className={`pill ${offline ? '' : health.data?.mqtt ? 'green' : 'red'}`}>
             <span className="led" />
-            {health.data?.mqtt ? 'Connected' : 'Down'}
+            {offline ? 'Unknown' : health.data?.mqtt ? 'Connected' : 'Down'}
           </span>
+          <div className="muted" style={{ marginTop: 8 }}>
+            cloud: {health.error ? 'unreachable' : 'reachable'}
+          </div>
         </div>
       </div>
 

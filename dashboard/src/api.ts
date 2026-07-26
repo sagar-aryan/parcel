@@ -77,10 +77,42 @@ export interface PhotoRow {
 }
 export interface Setting { key: string; value: string }
 
+/** The Pi heartbeats device_state every ~20s. If the mirror is older than
+ *  this, the Pi is not reachable and its last-known state must not be
+ *  presented as current — a powered-off locker would otherwise still read
+ *  "Ready / Secure". Three missed beats before we call it offline. */
+export const STALE_MS = 60_000
+
+export function isStale(updatedAt?: string | null): boolean {
+  if (!updatedAt) return true
+  const t = new Date(updatedAt).getTime()
+  return isNaN(t) || Date.now() - t > STALE_MS
+}
+
+export function agoText(updatedAt?: string | null): string {
+  if (!updatedAt) return 'never'
+  const s = Math.max(0, Math.round((Date.now() - new Date(updatedAt).getTime()) / 1000))
+  if (s < 60) return `${s}s ago`
+  if (s < 3600) return `${Math.round(s / 60)}m ago`
+  if (s < 86400) return `${Math.round(s / 3600)}h ago`
+  return `${Math.round(s / 86400)}d ago`
+}
+
 async function health() {
   const { data, error } = await supabase.from('device_state').select('*').eq('id', 1).single()
   if (error) throw new Error(error.message)
-  return { ok: true, state: data.state as string, mqtt: !!data.mqtt, updated_at: data.updated_at as string }
+  const updated_at = data.updated_at as string
+  const offline = isStale(updated_at)
+  return {
+    ok: true,
+    // When the mirror is stale the cached values describe a system we can no
+    // longer see, so surface them as unknown rather than as fact.
+    state: offline ? 'OFFLINE' : (data.state as string),
+    mqtt: offline ? false : !!data.mqtt,
+    offline,
+    updated_at,
+    last_state: data.state as string,
+  }
 }
 
 export const api = {
@@ -118,6 +150,14 @@ export const api = {
   /** ICE servers for the live camera. The Pi publishes short-lived TURN
    *  credentials here; without them WebRTC media only works on the locker's
    *  own LAN. Falls back to plain STUN so the LAN case still works. */
+  /** Total photos that actually have an image in cloud storage. Counted
+   *  server-side — deriving it from a fetched page only counts that page. */
+  async photoCount(): Promise<number> {
+    const { count, error } = await supabase
+      .from('photos').select('id', { count: 'exact', head: true }).eq('uploaded', true)
+    if (error) throw new Error(error.message)
+    return count || 0
+  },
   async iceServers(): Promise<RTCIceServer[]> {
     const fallback: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
     const { data, error } = await supabase

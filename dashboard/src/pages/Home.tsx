@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { api, EventRow } from '../api'
+import { api, EventRow, agoText } from '../api'
 import { useLive } from '../components/useLive'
 import { useAuth } from '../auth'
 import { supabase } from '../supabase'
@@ -14,12 +14,14 @@ const NICE: Record<string, string> = {
   BOOT: 'Booting', READY: 'Ready', WAITING_FOR_OTP: 'Awaiting code',
   OTP_VERIFIED: 'Code OK', UNLOCKING: 'Unlocking', WAIT_FOR_OPEN: 'Open the door',
   WAIT_FOR_CLOSE: 'Close the door', LOCKING: 'Locking', COMPLETE: 'Complete',
-  ALARM: 'Alarm', ERROR: 'Error',
+  ALARM: 'Alarm', ERROR: 'Error', OFFLINE: 'Offline',
 }
 const tone = (s: string) =>
-  s === 'ALARM' || s === 'ERROR' ? 'red' : s === 'READY' ? 'green' : 'blue'
+  s === 'ALARM' || s === 'ERROR' ? 'red' : s === 'OFFLINE' ? 'amber'
+    : s === 'READY' ? 'green' : 'blue'
 const statusWord = (s: string) =>
-  s === 'ALARM' ? 'Breach' : s === 'ERROR' ? 'Fault' : s === 'READY' ? 'Secure' : 'In use'
+  s === 'ALARM' ? 'Breach' : s === 'ERROR' ? 'Fault' : s === 'OFFLINE' ? 'No contact'
+    : s === 'READY' ? 'Secure' : 'In use'
 
 function greeting() {
   const h = new Date().getHours()
@@ -54,11 +56,13 @@ export default function Home() {
   const otps = useLive(() => api.listOtp(), ['otp'])
   const events = useLive(() => api.events(6), ['events'])
   const photos = useLive(() => api.photos(60), ['photos'])
+  const photoCount = useLive(() => api.photoCount(), ['photos'])
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState('')
   const [thumbs, setThumbs] = useState<Record<number, string>>({})
 
   const state = health.data?.state || '—'
+  const offline = !!health.data?.offline
   const activeOtps = (otps.data || []).filter((o) => o.status === 'active').length
   const shots = (photos.data || []).filter((p) => p.uploaded).slice(0, 4)
   const name = (email || '').split('@')[0] || 'there'
@@ -97,6 +101,13 @@ export default function Home() {
     <div>
       {msg && <div className={`notice ${msg.ok ? 'ok' : 'err'}`}>{msg.text}</div>}
 
+      {offline && (
+        <div className="notice warn">
+          <b>Locker offline.</b> No contact with the Pi since {agoText(health.data?.updated_at)}.
+          Readings below are the last known values, not live — controls are disabled.
+        </div>
+      )}
+
       {/* ---------- hero ---------- */}
       <div className="card">
         <div className="spread" style={{ alignItems: 'flex-start' }}>
@@ -124,7 +135,7 @@ export default function Home() {
           <button
             className="btn"
             style={{ flex: 1 }}
-            disabled={!!busy}
+            disabled={!!busy || offline}
             onClick={() => act(api.unlock, 'Unlock')}
           >
             <IconUnlock s={17} /> {busy === 'Unlock' ? 'Unlocking…' : 'Unlock'}
@@ -133,7 +144,7 @@ export default function Home() {
             <button
               className="btn danger"
               style={{ flex: 1 }}
-              disabled={!!busy}
+              disabled={!!busy || offline}
               onClick={() => act(api.clearAlarm, 'Clear alarm')}
             >
               <IconShield s={17} /> {busy === 'Clear alarm' ? 'Clearing…' : 'Clear alarm'}
@@ -150,13 +161,18 @@ export default function Home() {
         </div>
         <div className="tile">
           <div className="label">Broker</div>
-          <div className="tile-val" style={{ color: health.data?.mqtt ? 'var(--green)' : 'var(--red)' }}>
-            {health.data?.mqtt ? 'Up' : 'Down'}
+          <div
+            className="tile-val"
+            style={{
+              color: offline ? 'var(--muted)' : health.data?.mqtt ? 'var(--green)' : 'var(--red)',
+            }}
+          >
+            {offline ? '—' : health.data?.mqtt ? 'Up' : 'Down'}
           </div>
         </div>
         <div className="tile">
           <div className="label">Photos</div>
-          <div className="tile-val">{(photos.data || []).filter((p) => p.uploaded).length}</div>
+          <div className="tile-val">{photoCount.data ?? '—'}</div>
         </div>
       </div>
 

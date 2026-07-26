@@ -33,6 +33,7 @@ export default function Layout() {
   const { pathname } = useLocation()
   const health = useLive(() => api.health(), ['device_state'])
   const alarm = health.data?.state === 'ALARM'
+  const offline = !!health.data?.offline
   const initial = (email || '?').charAt(0).toUpperCase()
 
   return (
@@ -64,6 +65,12 @@ export default function Layout() {
             <span>Parcel Locker</span>
           </span>
           <span className="spacer" />
+          {offline && (
+            <span className="pill amber" title="No heartbeat from the Pi">
+              <span className="led" />
+              Offline
+            </span>
+          )}
           <button
             className="icon-btn"
             onClick={() => health.refresh()}

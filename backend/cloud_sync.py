@@ -262,26 +262,34 @@ def notify_alarms(rows, st: dict) -> None:
 
 
 # ---------------- UP: push mirrors ----------------
-_last_health = {"state": None, "mqtt": None}
+_last_health = {"state": None, "mqtt": None, "at": 0.0}
+HEARTBEAT_S = 20
 
 
 def push_device_state():
-    """Push device_state ONLY when it changes, so a state transition
-    (READY -> UNLOCKING -> ...) lands in the cloud immediately and Realtime
-    paints it on the dashboard within a fraction of a second."""
+    """Push device_state immediately when it changes, and otherwise at least
+    every HEARTBEAT_S seconds.
+
+    The heartbeat matters as much as the change: `updated_at` is the only
+    signal the dashboard has that the Pi is still alive. Pushing solely on
+    change would freeze that timestamp while the locker sat idle in READY,
+    making a powered-off Pi indistinguishable from a healthy one — so the
+    dashboard would keep claiming "Secure" for a system that is gone."""
     try:
         h = client.get(f"{API_BASE}/health", timeout=5).json()
     except Exception as e:
         print("health err", e, flush=True)
         return
     s, m = h.get("state"), bool(h.get("mqtt"))
-    if (s, m) == (_last_health["state"], _last_health["mqtt"]):
+    changed = (s, m) != (_last_health["state"], _last_health["mqtt"])
+    if not changed and (time.time() - _last_health["at"]) < HEARTBEAT_S:
         return
     upsert("device_state", [{
         "id": 1, "state": s, "mqtt": m,
         "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
     }])
     _last_health["state"], _last_health["mqtt"] = s, m
+    _last_health["at"] = time.time()
 
 
 def push_incremental(st: dict):

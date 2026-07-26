@@ -4,6 +4,69 @@ Log of changes made to the codebase with rationale.
 
 ---
 
+## 2026-07-26 — Fix photo capture broken by always-on encoders
+
+### Problem
+
+After switching MediaMTX to always-on encoders (`runOnInit`) earlier the same
+day, every photo capture began failing: new `photos` rows were written with
+`bytes = 0` and no image behind them, so the dashboard gallery stopped growing.
+
+**Root cause — a regression introduced by that change.** A USB webcam allows
+only one capturing reader. With `runOnDemand` the encoder only held the device
+while somebody was watching, so `capture_all()` could usually open it. With
+`runOnInit` the encoders hold `/dev/video0` and `/dev/video2` permanently, and
+the capture ffmpeg gets `Device or resource busy`.
+
+Confirmed directly on the Pi:
+
+```
+fuser /dev/video0  ->  ffmpeg (pid 2410)
+ffmpeg -f v4l2 -i /dev/video0 ...  ->  "Device or resource busy"   FAILED
+ffmpeg -i rtsp://localhost:8554/cam0 ...  ->  19134 bytes          OK
+```
+
+### Changes made
+
+#### `backend/app/camera.py`
+
+Photos are now grabbed from the already-running MediaMTX stream instead of the
+capture device:
+
+- new `_grab_from_stream(name, out)` reads one frame from
+  `rtsp://127.0.0.1:8554/<cam>` (base overridable via `RTSP_BASE`);
+- `_ffmpeg_grab(device, out)` is retained as a **fallback** for when MediaMTX
+  is not running, so capture still works if the media server is stopped;
+- `capture_all()` tries the stream first, then the device;
+- both paths share `_run_ffmpeg()`, which now also rejects zero-byte outputs
+  and kills a hung ffmpeg rather than leaving it holding a handle.
+
+**Resolution improved as a side effect.** The old code asked for 1920x1080 from
+the device, but the webcam silently negotiated down — captured files were
+actually **640x480**. Frames taken from the stream are **1280x720**.
+
+#### `dashboard/src/pages/Activity.tsx`, `components/useLive.ts`
+
+The Photos tab only ever requested the newest 60 rows, so older images were
+unreachable once the archive grew past that. Added a **Load more** control;
+`useLive` gained an optional `deps` argument so the fetch re-runs when the
+limit changes.
+
+### Backfill
+
+~700 images pre-dated the Storage upload feature and were mirrored with
+`uploaded = false`, so they were never viewable. The photo cursor was rewound
+to 0 to re-run every real file through the uploader (uploads are idempotent via
+`x-upsert`).
+
+### What was NOT changed
+
+- MediaMTX stays on always-on encoders — the startup-latency win is kept.
+- Photo cadence, storage cap janitor, and the `photos` schema are untouched.
+- No firmware, state machine, or MQTT changes.
+
+---
+
 ## 2026-07-26 — Dashboard redesign, PWA + push notifications, video resilience
 
 ### Problem

@@ -76,22 +76,49 @@ def _photos_root() -> Path:
     return p
 
 
+RTSP_BASE = os.getenv("RTSP_BASE", "rtsp://127.0.0.1:8554")
+
+
+async def _run_ffmpeg(cmd: list[str], out_path: Path, timeout: float) -> bool:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
+        )
+        await asyncio.wait_for(proc.wait(), timeout=timeout)
+        return proc.returncode == 0 and out_path.exists() and out_path.stat().st_size > 0
+    except Exception:
+        try:
+            proc.kill()          # don't leave a hung ffmpeg holding a handle
+        except Exception:
+            pass
+        return False
+
+
+async def _grab_from_stream(name: str, out_path: Path) -> bool:
+    """Grab a frame from the always-running MediaMTX stream.
+
+    Preferred over opening /dev/videoN directly: the encoders hold the V4L2
+    devices open continuously, and a USB webcam only allows one capturing
+    reader — a direct open fails with 'Device or resource busy'."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    cmd = [
+        "ffmpeg", "-nostdin", "-loglevel", "error",
+        "-rtsp_transport", "tcp", "-i", f"{RTSP_BASE}/{name}",
+        "-frames:v", "1", "-q:v", "3", "-y", str(out_path),
+    ]
+    return await _run_ffmpeg(cmd, out_path, timeout=15)
+
+
 async def _ffmpeg_grab(device: str, out_path: Path) -> bool:
-    """Grab one 1080p JPEG frame. Returns True on success."""
+    """Fallback: grab straight off the capture device. Only succeeds when no
+    encoder holds it (e.g. MediaMTX stopped)."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         "ffmpeg", "-nostdin", "-loglevel", "error",
         "-f", "v4l2", "-video_size", "1920x1080", "-i", device,
         "-frames:v", "1", "-q:v", "3", "-y", str(out_path),
     ]
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            *cmd, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL
-        )
-        await asyncio.wait_for(proc.wait(), timeout=8)
-        return proc.returncode == 0 and out_path.exists()
-    except Exception:
-        return False
+    return await _run_ffmpeg(cmd, out_path, timeout=8)
 
 
 async def capture_all(event_id: int | None = None) -> None:
@@ -99,14 +126,19 @@ async def capture_all(event_id: int | None = None) -> None:
     day = dt.datetime.now().strftime("%Y%m%d")
     for name, device in CAM_DEVICES.items():
         out = _photos_root() / day / f"{name}_{ts}.jpg"
-        if os.path.exists(device) and await _ffmpeg_grab(device, out):
+        # Stream first (the encoders hold the devices), device only as a
+        # fallback for when MediaMTX isn't running.
+        ok = await _grab_from_stream(name, out)
+        if not ok and os.path.exists(device):
+            ok = await _ffmpeg_grab(device, out)
+        if ok:
             size = out.stat().st_size
             await db.execute(
                 "INSERT INTO photos(event_id,path,bytes,camera) VALUES (?,?,?,?)",
                 (event_id, str(out), size, name),
             )
         else:
-            # device absent -> record intent, no file
+            # neither source available -> record intent, no file
             await db.execute(
                 "INSERT INTO photos(event_id,path,bytes,camera) VALUES (?,?,?,?)",
                 (event_id, f"(pending:{name})", 0, name),

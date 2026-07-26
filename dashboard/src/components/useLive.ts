@@ -7,7 +7,12 @@ import { supabase } from '../supabase'
  * data up, with no polling lag. A slow safety poll covers any missed event or a
  * dropped socket. Drop-in replacement for usePoll.
  */
-export function useLive<T>(fn: () => Promise<T>, tables: string[], safetyMs = 20000) {
+export function useLive<T>(
+  fn: () => Promise<T>,
+  tables: string[],
+  safetyMs = 20000,
+  deps: unknown[] = [],
+) {
   const [data, setData] = useState<T | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -28,6 +33,7 @@ export function useLive<T>(fn: () => Promise<T>, tables: string[], safetyMs = 20
   }, [])
 
   const key = tables.join(',')
+  const depKey = JSON.stringify(deps)
   useEffect(() => {
     run()
     const ch = supabase.channel(chName)
@@ -41,7 +47,7 @@ export function useLive<T>(fn: () => Promise<T>, tables: string[], safetyMs = 20
       if (id) window.clearInterval(id)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [run, key, safetyMs])
+  }, [run, key, safetyMs, depKey])
 
   return { data, error, loading, refresh: run }
 }

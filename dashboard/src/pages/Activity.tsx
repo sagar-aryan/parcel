@@ -86,9 +86,16 @@ function EventsTab() {
   )
 }
 
+const PAGE = 60
+
 function PhotosTab() {
-  const photos = useLive(() => api.photos(60), ['photos'])
-  const rows = (photos.data || []).filter((p) => p.uploaded)
+  // Only photos that reached cloud storage can be displayed; a row with
+  // bytes=0 is a capture that failed and has no image behind it.
+  const [limit, setLimit] = useState(PAGE)
+  const photos = useLive(() => api.photos(limit), ['photos'], 20000, [limit])
+  const all = photos.data || []
+  const rows = all.filter((p) => p.uploaded)
+  const more = all.length >= limit
   const [urls, setUrls] = useState<Record<number, string>>({})
 
   const key = rows.map((p) => p.id).join(',')
@@ -124,6 +131,7 @@ function PhotosTab() {
   }
 
   return (
+    <>
     <div className="photo-grid">
       {rows.map((p) => (
         <a
@@ -150,6 +158,16 @@ function PhotosTab() {
         </a>
       ))}
     </div>
+    {more && (
+      <button
+        className="btn ghost block"
+        style={{ marginTop: 14 }}
+        onClick={() => setLimit((l) => l + PAGE)}
+      >
+        Load more
+      </button>
+    )}
+    </>
   )
 }
 

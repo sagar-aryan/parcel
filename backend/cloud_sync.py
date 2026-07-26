@@ -118,21 +118,47 @@ def upload_photo(photo_id: int, local_path: str) -> bool:
 # outside the locker's LAN needs a TURN relay. We mint short-lived credentials
 # here (the API token stays on the Pi) and publish only the resulting ICE server
 # list to Supabase for the dashboard.
+# Two supported shapes:
+#   TURN_ICE_SERVERS - a static JSON list, e.g. the ExpressTURN free plan, whose
+#                      username/password do not rotate. Published as-is.
+#   CF_TURN_*        - Cloudflare Realtime, whose credentials are short-lived
+#                      and must be minted (and re-minted) via their API.
+TURN_ICE_SERVERS = os.getenv("TURN_ICE_SERVERS", "").strip()
 CF_TURN_KEY_ID = os.getenv("CF_TURN_KEY_ID", "")
 CF_TURN_API_TOKEN = os.getenv("CF_TURN_API_TOKEN", "")
 TURN_TTL_S = 86400          # credential lifetime requested from Cloudflare
 _turn_next_refresh = 0.0
 
 
+def _publish_turn(servers: list, expires_at: str | None = None) -> None:
+    upsert("turn_credentials", [{
+        "id": 1, "ice_servers": servers, "expires_at": expires_at,
+        "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+    }])
+
+
 def refresh_turn() -> None:
-    """Re-mint TURN credentials well before they expire. Best-effort."""
+    """Keep the dashboard's ICE server list current. Best-effort."""
     global _turn_next_refresh
-    if not (CF_TURN_KEY_ID and CF_TURN_API_TOKEN):
-        return
     if time.time() < _turn_next_refresh:
         return
     # Retry in 10 min if this attempt fails, rather than hammering the API.
     _turn_next_refresh = time.time() + 600
+
+    if TURN_ICE_SERVERS:
+        try:
+            servers = json.loads(TURN_ICE_SERVERS)
+            if isinstance(servers, dict):
+                servers = [servers]
+            _publish_turn(servers)
+            _turn_next_refresh = time.time() + 3600
+            print("[turn] static ICE servers published", flush=True)
+        except Exception as e:
+            print(f"[turn] bad TURN_ICE_SERVERS: {e}", flush=True)
+        return
+
+    if not (CF_TURN_KEY_ID and CF_TURN_API_TOKEN):
+        return
 
     try:
         r = client.post(
@@ -151,11 +177,7 @@ def refresh_turn() -> None:
             return
         servers = ice if isinstance(ice, list) else [ice]
         expires = dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=TURN_TTL_S)
-        upsert("turn_credentials", [{
-            "id": 1, "ice_servers": servers,
-            "expires_at": expires.isoformat(),
-            "updated_at": dt.datetime.now(dt.timezone.utc).isoformat(),
-        }])
+        _publish_turn(servers, expires.isoformat())
         # Refresh at half the TTL so a credential is never close to expiring.
         _turn_next_refresh = time.time() + TURN_TTL_S / 2
         print("[turn] credentials refreshed", flush=True)

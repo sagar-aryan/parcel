@@ -1,75 +1,174 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
+import { IconCamera, IconRefresh } from '../components/Icons'
 
 const CAM_BASE: string = (import.meta as any).env?.VITE_CAMERA_BASE || ''
 
-type Status = 'connecting' | 'live' | 'error'
+type Status = 'connecting' | 'live' | 'retrying' | 'error'
 
-/** Minimal WHEP (WebRTC-HTTP Egress Protocol) client for MediaMTX.
- *  Creates a recvonly PeerConnection, POSTs the SDP offer to the WHEP
- *  endpoint, and applies the answer. A plain <video src> can't do this —
- *  WHEP is an SDP offer/answer exchange, not a media URL. */
+/** WHEP (WebRTC-HTTP Egress Protocol) client for MediaMTX.
+ *
+ *  Beyond the basic SDP exchange this handles the two things that make a naive
+ *  player feel broken:
+ *    - it reconnects by itself (backoff) when the peer connection fails, the
+ *      tab returns from the background, or the network flaps;
+ *    - a watchdog restarts the stream if bytes stop arriving while the
+ *      connection still claims to be "connected" (a silent freeze). */
 function WhepPlayer({ path, label }: { path: string; label: string }) {
   const videoRef = useRef<HTMLVideoElement>(null)
+  const pcRef = useRef<RTCPeerConnection | null>(null)
+  const resourceRef = useRef<string | null>(null)
+  const retryRef = useRef(0)
+  const timerRef = useRef<number | undefined>(undefined)
+  const deadRef = useRef(false)
   const [status, setStatus] = useState<Status>('connecting')
 
-  useEffect(() => {
-    let pc: RTCPeerConnection | null = null
-    let resource: string | null = null
-    let cancelled = false
+  const teardown = useCallback(() => {
+    if (timerRef.current) window.clearTimeout(timerRef.current)
+    if (resourceRef.current) {
+      const url = resourceRef.current.startsWith('http')
+        ? resourceRef.current
+        : `${CAM_BASE}${resourceRef.current}`
+      // Tell MediaMTX to drop the session so it can close the encoder promptly.
+      fetch(url, { method: 'DELETE', keepalive: true }).catch(() => {})
+      resourceRef.current = null
+    }
+    pcRef.current?.close()
+    pcRef.current = null
+  }, [])
 
-    async function start() {
-      setStatus('connecting')
-      pc = new RTCPeerConnection({
-        iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+  const connect = useCallback(async () => {
+    if (deadRef.current) return
+    teardown()
+    setStatus(retryRef.current > 0 ? 'retrying' : 'connecting')
+
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
+      // Pre-gather a few candidates so the offer is ready sooner.
+      iceCandidatePoolSize: 4,
+    })
+    pcRef.current = pc
+    // Video only — the webcams carry no audio, and asking for an audio track
+    // just adds negotiation the server has to refuse.
+    pc.addTransceiver('video', { direction: 'recvonly' })
+
+    pc.ontrack = (e) => {
+      if (videoRef.current && e.streams[0]) {
+        videoRef.current.srcObject = e.streams[0]
+        videoRef.current.play().catch(() => {})
+      }
+    }
+
+    pc.onconnectionstatechange = () => {
+      if (deadRef.current) return
+      const s = pc.connectionState
+      if (s === 'connected') {
+        retryRef.current = 0
+        setStatus('live')
+      } else if (s === 'failed' || s === 'disconnected' || s === 'closed') {
+        scheduleRetry()
+      }
+    }
+
+    try {
+      const offer = await pc.createOffer()
+      await pc.setLocalDescription(offer)
+
+      const res = await fetch(`${CAM_BASE}/${path}/whep`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/sdp' },
+        body: offer.sdp,
       })
-      pc.addTransceiver('video', { direction: 'recvonly' })
-      pc.addTransceiver('audio', { direction: 'recvonly' })
+      if (!res.ok) throw new Error(`WHEP ${res.status}`)
+      resourceRef.current = res.headers.get('Location')
+      const answer = await res.text()
+      if (deadRef.current) return
+      await pc.setRemoteDescription({ type: 'answer', sdp: answer })
+    } catch (err) {
+      console.warn('WHEP', path, err)
+      scheduleRetry()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path, teardown])
 
-      pc.ontrack = (e) => {
-        if (videoRef.current && e.streams[0]) {
-          videoRef.current.srcObject = e.streams[0]
-        }
-      }
-      pc.onconnectionstatechange = () => {
-        if (!pc) return
-        if (pc.connectionState === 'connected') setStatus('live')
-        else if (['failed', 'disconnected', 'closed'].includes(pc.connectionState))
-          setStatus('error')
-      }
+  const scheduleRetry = useCallback(() => {
+    if (deadRef.current) return
+    if (timerRef.current) window.clearTimeout(timerRef.current)
+    const n = Math.min(retryRef.current++, 4)
+    const delay = Math.min(1000 * 2 ** n, 10000)
+    setStatus('retrying')
+    timerRef.current = window.setTimeout(connect, delay)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connect])
 
+  // Watchdog: if the connection says "connected" but no bytes arrive for ~8s,
+  // the stream has silently frozen — restart it.
+  useEffect(() => {
+    let last = 0
+    let stalls = 0
+    const id = window.setInterval(async () => {
+      const pc = pcRef.current
+      if (!pc || pc.connectionState !== 'connected') return
       try {
-        const offer = await pc.createOffer()
-        await pc.setLocalDescription(offer)
-        const res = await fetch(`${CAM_BASE}/${path}/whep`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/sdp' },
-          body: offer.sdp,
+        const stats = await pc.getStats()
+        let bytes = 0
+        stats.forEach((r: any) => {
+          if (r.type === 'inbound-rtp' && r.kind === 'video') bytes = r.bytesReceived || 0
         })
-        if (!res.ok) throw new Error(`WHEP ${res.status}`)
-        resource = res.headers.get('Location')
-        const answer = await res.text()
-        if (cancelled) return
-        await pc.setRemoteDescription({ type: 'answer', sdp: answer })
-      } catch (err) {
-        console.error('WHEP', path, err)
-        setStatus('error')
+        if (bytes > 0 && bytes === last) {
+          if (++stalls >= 4) {
+            stalls = 0
+            retryRef.current = 0
+            connect()
+          }
+        } else {
+          stalls = 0
+        }
+        last = bytes
+      } catch {
+        /* stats unavailable — ignore */
       }
-    }
+    }, 2000)
+    return () => window.clearInterval(id)
+  }, [connect])
 
-    start()
-    return () => {
-      cancelled = true
-      // Best-effort tell MediaMTX to tear down the session.
-      if (resource) {
-        const url = resource.startsWith('http') ? resource : `${CAM_BASE}${resource}`
-        fetch(url, { method: 'DELETE' }).catch(() => {})
+  // Mobile browsers suspend WebRTC in background tabs; reconnect on return.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      const pc = pcRef.current
+      if (!pc || pc.connectionState !== 'connected') {
+        retryRef.current = 0
+        connect()
       }
-      pc?.close()
     }
-  }, [path])
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onVisible)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onVisible)
+    }
+  }, [connect])
+
+  useEffect(() => {
+    deadRef.current = false
+    connect()
+    return () => {
+      deadRef.current = true
+      teardown()
+    }
+  }, [connect, teardown])
+
+  const manual = () => {
+    retryRef.current = 0
+    connect()
+  }
+
+  const dot = status === 'live' ? 'green' : status === 'error' ? 'red' : 'amber'
+  const text =
+    status === 'live' ? 'LIVE' : status === 'retrying' ? 'reconnecting…' : status === 'error' ? 'offline' : 'connecting…'
 
   return (
-    <div className="cam-tile" style={{ position: 'relative', padding: 0, overflow: 'hidden' }}>
+    <div className="cam-tile">
       <video
         ref={videoRef}
         autoPlay
@@ -78,9 +177,19 @@ function WhepPlayer({ path, label }: { path: string; label: string }) {
         style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
       />
       <div className="cam-badge">
-        <span className={`led ${status === 'live' ? 'green' : status === 'error' ? 'red' : 'amber'}`} />
-        {label} · {status === 'live' ? 'LIVE' : status === 'error' ? 'offline' : 'connecting…'}
+        <span className={`led ${dot}`} />
+        {label} · {text}
       </div>
+      {status !== 'live' && (
+        <button
+          className="icon-btn"
+          onClick={manual}
+          aria-label="Retry"
+          style={{ position: 'absolute', top: 8, right: 8, color: '#fff' }}
+        >
+          <IconRefresh s={18} className={status === 'retrying' ? 'spin' : undefined} />
+        </button>
+      )}
     </div>
   )
 }
@@ -89,18 +198,20 @@ export default function Camera() {
   return (
     <div>
       <h1 className="page-title">Live Camera</h1>
-      <p className="page-sub">Realtime WebRTC view from the two USB webcams on the Pi.</p>
+      <p className="page-sub">Realtime WebRTC view from both cameras.</p>
 
       {CAM_BASE ? (
         <div className="cam-grid">
-          <WhepPlayer path="cam0" label="CAM 0" />
-          <WhepPlayer path="cam1" label="CAM 1" />
+          <WhepPlayer path="cam0" label="Cam 0" />
+          <WhepPlayer path="cam1" label="Cam 1" />
         </div>
       ) : (
-        <div className="notice">
-          Live stream not configured. Set <code className="mono">VITE_CAMERA_BASE</code>{' '}
-          (e.g. <code className="mono">https://cam.fuckinghell.xyz</code>) in the Vercel
-          environment and redeploy.
+        <div className="card">
+          <div className="empty">
+            <div className="empty-ico"><IconCamera s={30} /></div>
+            Live stream not configured. Set <code className="mono">VITE_CAMERA_BASE</code> in the
+            Vercel environment and redeploy.
+          </div>
         </div>
       )}
     </div>

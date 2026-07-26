@@ -113,6 +113,82 @@ def upload_photo(photo_id: int, local_path: str) -> bool:
     return True
 
 
+# ---------------- Web Push (alarm alerts) ----------------
+# The Pi is the push sender: no third-party service and no Edge Function to
+# deploy. Subscriptions are written by the dashboard into `push_subscriptions`;
+# we read them with the SECRET key and deliver a VAPID-signed message.
+VAPID_PRIVATE = os.getenv("VAPID_PRIVATE_KEY", "")
+VAPID_SUBJECT = os.getenv("VAPID_SUBJECT", "mailto:owner@parcel.local")
+PUSH_MAX_AGE_S = 900  # don't replay stale alarms after the Pi has been offline
+
+
+def _push_targets() -> list[dict]:
+    r = client.get(f"{REST}/push_subscriptions?select=*", headers=H, timeout=15)
+    return r.json() if r.status_code < 300 else []
+
+
+def notify_alarms(rows, st: dict) -> None:
+    """Send a Web Push for each new `alarm` event. Best-effort: any failure is
+    logged and swallowed so cloud sync itself is never disrupted."""
+    if not VAPID_PRIVATE:
+        return
+    last = st.get("push", 0)
+    alarms = [r for r in rows if r["type"] == "alarm" and r["id"] > last]
+    if not alarms:
+        return
+    st["push"] = rows[-1]["id"]
+
+    try:
+        from pywebpush import webpush, WebPushException
+    except ImportError:
+        print("[push] pywebpush not installed — skipping", flush=True)
+        return
+
+    now = dt.datetime.now(dt.timezone.utc)
+    for a in alarms:
+        # Skip alarms that are already old (e.g. a backlog being replayed).
+        try:
+            ts = dt.datetime.fromisoformat(to_ts(a["created_at"]))
+            if (now - ts).total_seconds() > PUSH_MAX_AGE_S:
+                continue
+        except Exception:
+            pass
+
+        detail = as_json(a["detail"]) or {}
+        reason = detail.get("reason") or "alarm"
+        payload = json.dumps({
+            "title": "🚨 Parcel Locker alarm",
+            "body": f"{str(reason).replace('_', ' ').title()} — tap to view",
+            "tag": f"alarm-{a['id']}",
+            "url": "/",
+        })
+
+        for sub in _push_targets():
+            try:
+                webpush(
+                    subscription_info={
+                        "endpoint": sub["endpoint"],
+                        "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]},
+                    },
+                    data=payload,
+                    vapid_private_key=VAPID_PRIVATE,
+                    vapid_claims={"sub": VAPID_SUBJECT},
+                    timeout=10,
+                )
+            except WebPushException as e:
+                code = getattr(e.response, "status_code", None)
+                if code in (404, 410):   # subscription expired -> prune it
+                    client.delete(
+                        f"{REST}/push_subscriptions?endpoint=eq.{sub['endpoint']}",
+                        headers=H, timeout=10,
+                    )
+                    print(f"[push] pruned dead subscription ({code})", flush=True)
+                else:
+                    print(f"[push] send failed: {e}", flush=True)
+            except Exception as e:
+                print(f"[push] error: {e}", flush=True)
+
+
 # ---------------- UP: push mirrors ----------------
 _last_health = {"state": None, "mqtt": None}
 
@@ -150,6 +226,7 @@ def push_incremental(st: dict):
                 "detail": as_json(r["detail"]), "created_at": to_ts(r["created_at"]),
             } for r in rows])
             st["events"] = rows[-1]["id"]
+            notify_alarms(rows, st)
 
         rows = con.execute(
             "SELECT * FROM gps WHERE id > ? ORDER BY id LIMIT 500", (st["gps"],)

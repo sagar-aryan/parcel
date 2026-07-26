@@ -18,5 +18,8 @@
     "noFallthroughCasesInSwitch": true
   },
   "include": ["src"],
+  // sw.ts targets the WebWorker lib, which conflicts with DOM in this project.
+  // vite-plugin-pwa compiles it separately via its own esbuild pass.
+  "exclude": ["src/sw.ts"],
   "references": [{ "path": "./tsconfig.node.json" }]
 }

@@ -98,6 +98,21 @@ create policy "owner insert commands" on public.commands for insert to authentic
 -- The Pi uses the SECRET key, which bypasses RLS entirely, so it can write
 -- every table. `anon` (no login) gets nothing.
 
+-- ---------------- Web Push subscriptions ----------------
+-- The dashboard registers the browser here; the Pi (SECRET key) reads the rows
+-- and delivers VAPID-signed alarm alerts. No third-party push account needed.
+create table if not exists public.push_subscriptions (
+  endpoint   text primary key,
+  p256dh     text not null,
+  auth       text not null,
+  user_id    uuid,
+  user_agent text,
+  created_at timestamptz not null default now()
+);
+alter table public.push_subscriptions enable row level security;
+create policy "owner manage push subs" on public.push_subscriptions
+  for all to authenticated using (true) with check (true);
+
 -- ---------------- Storage: private photo bucket ----------------
 -- The Pi uploads lid-open JPEGs to the private `parcel-photos` bucket with the
 -- SECRET key. Let the logged-in owner (authenticated role) read them so the

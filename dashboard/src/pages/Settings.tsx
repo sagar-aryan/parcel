@@ -33,37 +33,27 @@ export default function Settings() {
       {msg && <div className="notice ok">{msg}</div>}
 
       <div className="card">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Key</th>
-                <th>Value</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.key}>
-                  <td>
-                    <code className="mono">{r.key}</code>
-                  </td>
-                  <td style={{ minWidth: 200 }}>
-                    <input
-                      value={draft[r.key] ?? ''}
-                      onChange={(e) => setDraft({ ...draft, [r.key]: e.target.value })}
-                    />
-                  </td>
-                  <td>
-                    <button className="btn ghost" onClick={() => save(r.key)}>
-                      Save
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        {rows.map((r) => {
+          const dirty = (draft[r.key] ?? '') !== r.value
+          return (
+            <label className="field" key={r.key}>
+              <span>{r.key.replace(/_/g, ' ')}</span>
+              <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                <input
+                  value={draft[r.key] ?? ''}
+                  onChange={(e) => setDraft({ ...draft, [r.key]: e.target.value })}
+                />
+                <button
+                  className={`btn ${dirty ? '' : 'ghost'} sm`}
+                  onClick={() => save(r.key)}
+                  disabled={!dirty}
+                >
+                  Save
+                </button>
+              </div>
+            </label>
+          )
+        })}
       </div>
     </div>
   )

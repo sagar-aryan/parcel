@@ -5,10 +5,10 @@ import Layout from './components/Layout'
 import Login from './pages/Login'
 import Home from './pages/Home'
 import Otp from './pages/Otp'
-import Events from './pages/Events'
+import Activity from './pages/Activity'
+import More from './pages/More'
 import Gps from './pages/Gps'
 import Camera from './pages/Camera'
-import Photos from './pages/Photos'
 import Diagnostics from './pages/Diagnostics'
 import Settings from './pages/Settings'
 
@@ -30,12 +30,15 @@ export default function App() {
       >
         <Route path="/" element={<Home />} />
         <Route path="/otp" element={<Otp />} />
-        <Route path="/events" element={<Events />} />
-        <Route path="/gps" element={<Gps />} />
         <Route path="/camera" element={<Camera />} />
-        <Route path="/photos" element={<Photos />} />
+        <Route path="/activity" element={<Activity />} />
+        <Route path="/more" element={<More />} />
+        <Route path="/gps" element={<Gps />} />
         <Route path="/diagnostics" element={<Diagnostics />} />
         <Route path="/settings" element={<Settings />} />
+        {/* Events and Photos merged into Activity */}
+        <Route path="/events" element={<Navigate to="/activity" replace />} />
+        <Route path="/photos" element={<Navigate to="/activity?tab=photos" replace />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth'
+import { IconBox } from '../components/Icons'
 
 export default function Login() {
   const { login } = useAuth()
@@ -27,8 +28,11 @@ export default function Login() {
   return (
     <div className="login-wrap">
       <div className="card login-card">
-        <div className="brand" style={{ padding: '0 0 18px' }}>
-          <span className="dot" />
+        <div
+          className="row"
+          style={{ gap: 11, padding: '0 0 20px', fontWeight: 800, fontSize: 17 }}
+        >
+          <span className="brand-mark"><IconBox s={17} /></span>
           <span>Parcel Locker</span>
         </div>
         <form onSubmit={submit}>

@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { useLive } from '../components/useLive'
+import { IconKey, IconPlus } from '../components/Icons'
+
+const badge = (s: string) =>
+  s === 'active' ? 'green' : s === 'used' ? 'blue' : s === 'verifying' ? 'amber' : 'red'
 
 export default function Otp() {
   const list = useLive(() => api.listOtp(), ['otp'])
@@ -9,11 +13,14 @@ export default function Otp() {
   const [code, setCode] = useState('')
   const [created, setCreated] = useState<string | null>(null)
   const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [open, setOpen] = useState(false)
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault()
     setErr(null)
     setCreated(null)
+    setBusy(true)
     try {
       const r = await api.createOtp({
         courier,
@@ -23,9 +30,12 @@ export default function Otp() {
       setCreated(r.code)
       setLabel('')
       setCode('')
+      setOpen(false)
       list.refresh()
     } catch (e: any) {
       setErr(e.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -34,25 +44,34 @@ export default function Otp() {
     list.refresh()
   }
 
-  const badge = (s: string) =>
-    s === 'active'
-      ? 'green'
-      : s === 'used'
-        ? 'blue'
-        : s === 'verifying'
-          ? 'amber'
-          : 'red'
+  const rows = list.data || []
+  const active = rows.filter((o) => o.status === 'active')
 
   return (
     <div>
-      <h1 className="page-title">OTP</h1>
-      <p className="page-sub">
-        Register a delivery code. The agent enters it on the keypad or here to unlock.
-      </p>
+      <h1 className="page-title">Access codes</h1>
+      <p className="page-sub">A courier enters the code on the keypad to open the locker.</p>
 
-      <div>
+      {created && (
+        <div className="card" style={{ textAlign: 'center' }}>
+          <div className="label">New code — share with the courier</div>
+          <div
+            className="mono"
+            style={{ fontSize: 40, fontWeight: 800, letterSpacing: '.14em', margin: '10px 0 4px' }}
+          >
+            {created}
+          </div>
+          <div className="muted" style={{ fontSize: 13 }}>Valid for 8 hours</div>
+        </div>
+      )}
+
+      {!open ? (
+        <button className="btn block" onClick={() => setOpen(true)}>
+          <IconPlus s={18} /> Create new code
+        </button>
+      ) : (
         <div className="card">
-          <h3>Create OTP</h3>
+          <h3>Create code</h3>
           <form onSubmit={create}>
             <label className="field">
               <span>Courier</span>
@@ -64,66 +83,72 @@ export default function Otp() {
             </label>
             <label className="field">
               <span>Label (optional)</span>
-              <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="e.g. Books order" />
+              <input
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="e.g. Books order"
+              />
             </label>
             <label className="field">
               <span>Code (blank = auto-generate 6 digits)</span>
-              <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="auto" />
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="auto"
+                inputMode="numeric"
+              />
             </label>
             {err && <div className="notice err">{err}</div>}
-            {created && (
-              <div className="notice ok">
-                OTP created: <b style={{ fontSize: 18 }}>{created}</b> — share with the courier.
-              </div>
-            )}
-            <button className="btn">Create OTP</button>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn" style={{ flex: 1 }} disabled={busy}>
+                {busy ? 'Creating…' : 'Create'}
+              </button>
+              <button type="button" className="btn ghost" onClick={() => setOpen(false)}>
+                Cancel
+              </button>
+            </div>
           </form>
         </div>
+      )}
+
+      <div className="section-head">
+        <h2>Codes</h2>
+        <span className="muted" style={{ fontSize: 14 }}>{active.length} active</span>
       </div>
 
-      <div className="card" style={{ marginTop: 16 }}>
-        <h3>All OTPs</h3>
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Courier</th>
-                <th>Label</th>
-                <th>Status</th>
-                <th>Attempts</th>
-                <th>Created</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {(list.data || []).map((o) => (
-                <tr key={o.id}>
-                  <td>{o.id}</td>
-                  <td>{o.courier || '—'}</td>
-                  <td>{o.label || '—'}</td>
-                  <td>
-                    <span className={`pill ${badge(o.status)}`}>
-                      <span className="led" />
-                      {o.status}
-                    </span>
-                  </td>
-                  <td>{o.attempts}</td>
-                  <td className="muted">{o.created_at}</td>
-                  <td>
-                    {o.status === 'active' && (
-                      <button className="btn ghost" onClick={() => cancel(o.id)}>
-                        Cancel
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      <div className="card flush">
+        {rows.length === 0 ? (
+          <div className="empty">
+            <div className="empty-ico"><IconKey s={30} /></div>
+            No codes yet. Create one for your next delivery.
+          </div>
+        ) : (
+          <div className="list">
+            {rows.map((o) => (
+              <div className="list-row" key={o.id}>
+                <span className={`dotmark ${badge(o.status) === 'green' ? 'green' : ''}`}>
+                  <IconKey s={17} />
+                </span>
+                <div className="grow">
+                  <div className="t1">{o.label || o.courier || `Code #${o.id}`}</div>
+                  <div className="t2">
+                    {o.created_at}
+                    {o.attempts > 0 && ` · ${o.attempts} attempt${o.attempts > 1 ? 's' : ''}`}
+                  </div>
+                </div>
+                <div className="rt row" style={{ gap: 8, flexWrap: 'nowrap' }}>
+                  <span className={`pill ${badge(o.status)}`}>{o.status}</span>
+                  {o.status === 'active' && (
+                    <button className="btn ghost sm" onClick={() => cancel(o.id)}>
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   )
 }
-

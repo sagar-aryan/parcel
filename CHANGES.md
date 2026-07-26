@@ -4,6 +4,116 @@ Log of changes made to the codebase with rationale.
 
 ---
 
+## 2026-07-26 — Dashboard redesign, PWA + push notifications, video resilience
+
+### Problem
+
+1. The dashboard was desktop-shaped and unusable on a phone: the sidebar
+   collapsed to a 64px rail at <820px and `styles.css` hid the link labels
+   (`.nav a span { display: none }`) — but there were no icons, so the mobile
+   nav rendered as a **blank strip**.
+2. It was not a PWA in any sense: no manifest, no service worker, no icons, no
+   `theme-color`. It could not be installed and gave no alerts.
+3. Live video was slow to start and dropped out with no recovery — the player
+   had no reconnect path at all.
+
+### Changes made
+
+#### 1. Design system — `dashboard/src/styles.css` (rewritten)
+
+Switched from the dark palette to a light, mobile-first system matching the
+supplied reference: `#F4F5F7` page / white cards, single blue accent
+(`#2563EB`), 16px card radius, 999px pills, `0 1px 4px rgba(0,0,0,.08)` shadow.
+Class vocabulary (`.card`, `.btn`, `.pill`, `.stat`, `.grid`) was deliberately
+kept so untouched pages inherit the new look without edits.
+
+Layout is now **bottom nav on mobile, sidebar from 860px up**, with
+`env(safe-area-inset-bottom)` handling for notched phones.
+
+#### 2. Navigation — 8 routes condensed to 5 primary destinations
+
+| Slot | Route | Notes |
+|------|-------|-------|
+| Home | `/` | redesigned hero + tiles + recent activity |
+| Camera | `/camera` | both WHEP players |
+| OTP | `/otp` | renamed "Access codes" in UI |
+| Activity | `/activity` | **Events + Photos merged** into one tabbed page |
+| More | `/more` | GPS, Diagnostics, Settings, alerts toggle, sign out |
+
+`/events` and `/photos` now redirect to `/activity`. `Events.tsx` and
+`Photos.tsx` were deleted (superseded by `Activity.tsx`).
+
+#### 3. PWA — installable, with app icons
+
+- `vite-plugin-pwa` in `injectManifest` mode (custom SW required for push).
+- `src/sw.ts`: precaches the app shell (21 entries) + Web Push handlers.
+- Icons generated as real PNGs (192/512, plus maskable variants, apple-touch
+  and favicon) by a dependency-free Node script — no image library needed.
+- `index.html`: `theme-color`, `apple-touch-icon`, iOS standalone meta,
+  `viewport-fit=cover`.
+- `InstallBanner.tsx` reproduces the reference's install prompt, and falls back
+  to "Share → Add to Home Screen" instructions on iOS (which never fires
+  `beforeinstallprompt`).
+
+#### 4. Push notifications for alarms
+
+The **Pi is the sender** — no third-party push service and no Edge Function to
+deploy, which keeps the whole path first-party and removes a moving part.
+
+- `supabase/schema.sql`: new `push_subscriptions` table + RLS.
+- `dashboard/src/push.ts`: subscribe/unsubscribe, stores the subscription.
+- `backend/cloud_sync.py`: `notify_alarms()` sends a VAPID-signed Web Push for
+  each new `alarm` event, prunes dead subscriptions on 404/410, and skips
+  alarms older than 15 minutes so a backlog is never replayed as a spam burst.
+  Failures are logged and swallowed — push can never disrupt cloud sync.
+
+#### 5. Video resilience — `dashboard/src/pages/Camera.tsx`
+
+| Issue | Fix |
+|-------|-----|
+| No recovery from a dropped stream | Exponential-backoff auto-reconnect (1→10s) |
+| Silent freeze (connected, no frames) | `getStats()` watchdog restarts after ~8s of zero `bytesReceived` |
+| Dead after backgrounding on mobile | Reconnect on `visibilitychange` + `online` |
+| Slow negotiation | Dropped the unused audio transceiver; `iceCandidatePoolSize: 4` |
+| No way to recover manually | Retry button on the tile |
+
+#### 6. Build performance
+
+`manualChunks` splits react and supabase vendors. The app chunk is now **40 kB
+(was a 401 kB monolith)**, so an app change no longer invalidates the whole
+cached bundle.
+
+### What was NOT changed
+
+- All firmware (control node, UI node) — untouched.
+- Backend state machine, MQTT bridge, OTP logic, camera capture — untouched.
+- `cloud_sync.py` sync loop, cursors and photo upload — only the alarm-push
+  hook was added.
+- Supabase mirror tables and the command bus — unchanged.
+
+### Deployment steps
+
+1. **Supabase SQL editor** — run the `push_subscriptions` block from
+   `supabase/schema.sql`.
+2. **Vercel env vars** (then redeploy — Vite bakes these at build time):
+   - `VITE_CAMERA_BASE` = `https://cam.fuckinghell.xyz`
+   - `VITE_VAPID_PUBLIC_KEY` = the public VAPID key
+3. **Pi** (needs it online):
+   ```bash
+   ~/parcel/venv/bin/pip install pywebpush
+   # add VAPID_PRIVATE_KEY=... to ~/parcel/cloud_sync/.env
+   sudo systemctl restart parcel-cloud
+   ```
+
+### Still outstanding (needs the Pi online)
+
+MediaMTX start-up latency: paths use `runOnDemand`, so ffmpeg is spawned per
+viewer. Since `stream_active` is now always 1, switching to a persistent
+encoder (or `-c:v copy` if the webcams expose H264 natively) would remove the
+multi-second first-frame delay.
+
+---
+
 ## 2026-07-24 — Fix stepper stall during deliver_cycle (drum return)
 
 ### Problem

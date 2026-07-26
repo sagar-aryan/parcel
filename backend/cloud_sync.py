@@ -90,27 +90,42 @@ def upsert(table: str, rows: list[dict]):
         print(f"[up] {table} err {r.status_code}: {r.text[:200]}", flush=True)
 
 
-def upload_photo(photo_id: int, local_path: str) -> bool:
+def upload_photo(photo_id: int, local_path: str) -> str:
     """Push one JPEG to the private `parcel-photos` bucket, keyed by its id.
-    Uses the SECRET key (bypasses Storage RLS). Idempotent via x-upsert."""
+    Uses the SECRET key (bypasses Storage RLS). Idempotent via x-upsert.
+
+    Returns 'ok' | 'skip' | 'retry'. The distinction matters: the caller stops
+    at the first 'retry' so nothing is lost to a network blip, so a permanent
+    problem must NOT be reported as retryable or the cursor wedges forever on
+    the same row. A zero-byte file (a capture that failed after its row was
+    written) is the common case and is skipped for good."""
     try:
         with open(local_path, "rb") as f:
             data = f.read()
     except Exception as e:
-        print(f"[storage] read {local_path} failed: {e}", flush=True)
-        return False
+        print(f"[storage] photo {photo_id} unreadable, skipping: {e}", flush=True)
+        return "skip"
     if not data:
-        return False
-    r = client.post(
-        f"{STORAGE}/object/{PHOTO_BUCKET}/{photo_id}.jpg",
-        headers={"apikey": SECRET, "Authorization": f"Bearer {SECRET}",
-                 "Content-Type": "image/jpeg", "x-upsert": "true"},
-        content=data, timeout=30,
-    )
-    if r.status_code >= 300:
-        print(f"[storage] photo {photo_id} err {r.status_code}: {r.text[:150]}", flush=True)
-        return False
-    return True
+        print(f"[storage] photo {photo_id} is zero bytes on disk, skipping", flush=True)
+        return "skip"
+    try:
+        r = client.post(
+            f"{STORAGE}/object/{PHOTO_BUCKET}/{photo_id}.jpg",
+            headers={"apikey": SECRET, "Authorization": f"Bearer {SECRET}",
+                     "Content-Type": "image/jpeg", "x-upsert": "true"},
+            content=data, timeout=30,
+        )
+    except Exception as e:
+        print(f"[storage] photo {photo_id} network error: {e}", flush=True)
+        return "retry"
+    if r.status_code < 300:
+        return "ok"
+    # 4xx (bad mime, too large, ...) will fail identically next time.
+    if 400 <= r.status_code < 500 and r.status_code not in (408, 429):
+        print(f"[storage] photo {photo_id} rejected {r.status_code}: {r.text[:120]}", flush=True)
+        return "skip"
+    print(f"[storage] photo {photo_id} err {r.status_code}, will retry", flush=True)
+    return "retry"
 
 
 # ---------------- TURN credentials (live camera relay) ----------------
@@ -333,9 +348,10 @@ def push_incremental(st: dict):
             for r in rows:
                 uploaded = False
                 if r["bytes"] and r["bytes"] > 0 and os.path.exists(r["path"]):
-                    uploaded = upload_photo(r["id"], r["path"])
-                    if not uploaded:
+                    res = upload_photo(r["id"], r["path"])
+                    if res == "retry":
                         break  # transient — leave cursor, retry this row next loop
+                    uploaded = res == "ok"   # 'skip' advances past a dead row
                 out.append({
                     "id": r["id"], "event_id": r["event_id"], "path": r["path"],
                     "bytes": r["bytes"], "camera": r["camera"],

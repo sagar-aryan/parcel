@@ -48,6 +48,13 @@ create table if not exists public.otp (
   expires_at  timestamptz,
   consumed_at timestamptz
 );
+-- `create table if not exists` does NOTHING when the table already exists, so a
+-- column added to this file later never lands on a project created before it.
+-- `code` was added so the dashboard can show a delivery code while it is still
+-- usable; without this line an existing project keeps rejecting every otp mirror
+-- write with PGRST204 "Could not find the 'code' column", and the OTP page stops
+-- updating entirely. Stated explicitly so re-running this file repairs it.
+alter table public.otp add column if not exists code text;
 
 create table if not exists public.photos (
   id       bigint primary key,

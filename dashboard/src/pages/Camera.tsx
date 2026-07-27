@@ -15,6 +15,25 @@ type Status = 'connecting' | 'live' | 'retrying' | 'error'
  *      tab returns from the background, or the network flaps;
  *    - a watchdog restarts the stream if bytes stop arriving while the
  *      connection still claims to be "connected" (a silent freeze). */
+/** Resolve once ICE gathering completes, or after `capMs`, whichever is first.
+ *  An unreachable TURN server can leave gathering pending for a long time, and
+ *  posting a partial candidate list beats never posting the offer at all. */
+function waitForIce(pc: RTCPeerConnection, capMs: number): Promise<void> {
+  if (pc.iceGatheringState === 'complete') return Promise.resolve()
+  return new Promise((resolve) => {
+    const finish = () => {
+      pc.removeEventListener('icegatheringstatechange', onChange)
+      clearTimeout(timer)
+      resolve()
+    }
+    const onChange = () => {
+      if (pc.iceGatheringState === 'complete') finish()
+    }
+    const timer = setTimeout(finish, capMs)
+    pc.addEventListener('icegatheringstatechange', onChange)
+  })
+}
+
 function WhepPlayer({
   path,
   label,
@@ -82,13 +101,21 @@ function WhepPlayer({
     }
 
     try {
-      const offer = await pc.createOffer()
-      await pc.setLocalDescription(offer)
+      await pc.setLocalDescription(await pc.createOffer())
+      // MediaMTX's WHEP is offer/answer only — there is no trickle path back to
+      // it, so any candidate missing from THIS post is never learned. Sending
+      // straight after setLocalDescription shipped an offer with no candidates
+      // at all, leaving the server nothing to send to: our TURN relay went
+      // unused and the only route left was the server's srflx address, which a
+      // non-full-cone router drops. Waiting for gathering restores the direct
+      // (lower latency) pairs instead of forcing everything through the relay.
+      await waitForIce(pc, 2500)
+      if (deadRef.current) return
 
       const res = await fetch(`${CAM_BASE}/${path}/whep`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/sdp' },
-        body: offer.sdp,
+        body: pc.localDescription!.sdp,   // now carries the gathered candidates
       })
       if (!res.ok) throw new Error(`WHEP ${res.status}`)
       resourceRef.current = res.headers.get('Location')

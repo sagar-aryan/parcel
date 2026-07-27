@@ -33,7 +33,26 @@ paths:
 # works on the locker's own LAN but silently fails everywhere else. With STUN
 # the Pi also offers a public server-reflexive candidate.
 #
-# Viewers away from the LAN additionally need a TURN relay; those credentials
-# live in the Pi's cloud_sync/.env as TURN_ICE_SERVERS and are published to
-# Supabase for the dashboard, never hardcoded here.
+# A TURN relay must be listed HERE TOO, not just given to the dashboard:
+#
+#   webrtcICEServers2:
+#     - url: stun:stun.l.google.com:19302
+#     - url: turn:<host>:3478?transport=udp
+#       username: '<user>'
+#       password: '<pass>'
+#     - url: turn:<host>:3478?transport=tcp
+#       username: '<user>'
+#       password: '<pass>'
+#
+# With STUN alone MediaMTX offers only host + srflx candidates. Its WHEP
+# endpoint is plain offer/answer with no trickle, so it also learns no remote
+# candidates -- which means the browser's own relay is never used and the sole
+# remaining route is browser -> the Pi's srflx address. A router that is not
+# full-cone drops that, and the stream reconnects forever from any network
+# except the locker's own LAN. Listing TURN here makes MediaMTX allocate a
+# `typ relay` candidate and put it in the ANSWER, which is publicly reachable
+# and therefore always works.
+#
+# Credentials come from TURN_ICE_SERVERS in the Pi's cloud_sync/.env and are
+# written into the live mediamtx.yml on the host -- never committed here.
 # ---------------------------------------------------------------------------

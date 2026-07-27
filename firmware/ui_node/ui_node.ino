@@ -64,11 +64,16 @@ PubSubClient mqtt(net);
 
 String otpBuf = "";
 String state = "CONNECTING";
-bool   dirty = true;
 bool   doorOpen = false;
 bool   fingerOk = false;
 unsigned long lastFp = 0, lastGps = 0, lastBeat = 0, lastHallDebounce = 0, lastGpsDbg = 0;
+unsigned long fpCooldown = 0;
 int    lastHallRaw = -1;
+
+// Per-field redraw flags. Repainting the whole screen for a single keypress
+// costs ~30ms of SPI (fillScreen + every label), during which the keypad is
+// not scanned — that is what made short taps get dropped.
+bool dirtyAll = true, dirtyOtp = false, dirtyState = false, dirtyDoor = false;
 
 // ---------------- status LED (active-low) ----------------
 // Unlocked while the locker is open/being accessed; locked otherwise.
@@ -82,30 +87,64 @@ void updateLeds() {
 }
 
 // ---------------- TFT ----------------
-void drawUI() {
-  updateLeds();
-  tft.fillScreen(TFT_BLACK);
-  tft.setTextColor(TFT_CYAN, TFT_BLACK);
+// Fields are repainted individually. setTextPadding makes drawString clear the
+// full field width, so a shorter value cannot leave stale pixels behind and no
+// fillRect is needed.
+void drawStateField() {
+  uint16_t sc = (state == "ALARM") ? TFT_RED :
+                (state == "READY") ? TFT_GREEN : TFT_YELLOW;
   tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(sc, TFT_BLACK);
+  tft.setTextPadding(tft.width() - 60);
+  tft.drawString(state, 60, 30, 2);
+  tft.setTextPadding(0);
+  updateLeds();
+  dirtyState = false;
+}
+
+void drawOtpField() {
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(TFT_ORANGE, TFT_BLACK);
+  tft.setTextPadding(tft.width() - 44);
+  tft.drawString(otpBuf.length() ? otpBuf : String("______"), 44, 56, 2);
+  tft.setTextPadding(0);
+  dirtyOtp = false;
+}
+
+void drawDoorField() {
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+  tft.setTextPadding(tft.width() - 4);
+  tft.drawString(doorOpen ? "Door: OPEN" : "Door: closed", 4, 82, 2);
+  tft.setTextPadding(0);
+  dirtyDoor = false;
+}
+
+// Full repaint: only for boot and screen-wide changes, never for a keypress.
+void drawFull() {
+  tft.fillScreen(TFT_BLACK);
+  tft.setTextDatum(TL_DATUM);
+  tft.setTextColor(TFT_CYAN, TFT_BLACK);
   tft.drawString("PARCEL LOCKER", 4, 4, 2);
   tft.drawFastHLine(0, 22, tft.width(), TFT_DARKGREY);
 
   tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawString("State:", 4, 30, 2);
-  uint16_t sc = (state == "ALARM") ? TFT_RED :
-                (state == "READY") ? TFT_GREEN : TFT_YELLOW;
-  tft.setTextColor(sc, TFT_BLACK);
-  tft.drawString(state, 60, 30, 2);
-
-  tft.setTextColor(TFT_WHITE, TFT_BLACK);
   tft.drawString("OTP:", 4, 56, 2);
-  tft.setTextColor(TFT_ORANGE, TFT_BLACK);
-  tft.drawString(otpBuf.length() ? otpBuf : String("______"), 44, 56, 2);
-
   tft.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
-  tft.drawString(doorOpen ? "Door: OPEN" : "Door: closed", 4, 82, 2);
   tft.drawString("# submit  * clear", 4, 104, 2);
-  dirty = false;
+
+  drawStateField();
+  drawOtpField();
+  drawDoorField();
+  dirtyAll = false;
+}
+
+void redrawDirty() {
+  if (dirtyAll)   { drawFull();       return; }
+  if (dirtyState)   drawStateField();
+  if (dirtyOtp)     drawOtpField();
+  if (dirtyDoor)    drawDoorField();
 }
 
 // ---------------- MQTT ----------------
@@ -120,7 +159,7 @@ void onMessage(char* topic, byte* payload, unsigned int len) {
   String t(topic);
   if (t == "parcel/system/state" || t == "parcel/ui/cmd/display") {
     const char* s = d["state"] | "";
-    if (strlen(s)) { state = s; dirty = true; }
+    if (strlen(s)) { state = s; dirtyState = true; }
   }
 }
 
@@ -168,19 +207,28 @@ void handleKeypad() {
   } else if (otpBuf.length() < 8) {
     otpBuf += k;
   }
-  dirty = true;
+  dirtyOtp = true;
 }
 
 void handleFingerprint() {
-  if (millis() - lastFp < 150) return;
+  // Every poll is a blocking UART round-trip to the AS608. Polling 6-7x a
+  // second stalls the loop often enough that short keypad taps fall between
+  // scans, so back off to ~3x a second and skip entirely while someone is
+  // mid-entry — they are typing a code, not presenting a finger.
+  if (otpBuf.length() > 0) return;
+  if (millis() < fpCooldown) return;
+  if (millis() - lastFp < 300) return;
   lastFp = millis();
+
   if (finger.getImage() != FINGERPRINT_OK) return;
   if (finger.image2Tz(1) != FINGERPRINT_OK) return;
   if (finger.fingerFastSearch() == FINGERPRINT_OK) {
     JsonDocument d;
     d["matched"] = true; d["slot"] = finger.fingerID; d["confidence"] = finger.confidence;
     publishJson("parcel/ui/evt/fingerprint", d);
-    delay(2000);   // simple cooldown to avoid repeats
+    // Non-blocking cooldown. delay(2000) here froze the entire node — keypad,
+    // door sensor and MQTT included — for two seconds after every match.
+    fpCooldown = millis() + 2000;
   }
 }
 
@@ -194,7 +242,7 @@ void handleHall() {
       doorOpen = nowOpen;
       JsonDocument d; d["event"] = doorOpen ? "opened" : "closed";
       publishJson("parcel/ui/evt/hall", d);
-      dirty = true;
+      dirtyDoor = true;
     }
   }
 }
@@ -222,7 +270,7 @@ void setup() {
 
   tft.init();
   tft.setRotation(1);
-  drawUI();
+  drawFull();
 
   Serial.println("TFT ok; init fingerprint...");
   fpSerial.begin(57600, SERIAL_8N1, FP_RX, FP_TX);
@@ -234,7 +282,7 @@ void setup() {
 
   connectWifi();
   connectMqtt();
-  state = "READY"; dirty = true;
+  state = "READY"; dirtyState = true;
 }
 
 void loop() {
@@ -242,10 +290,16 @@ void loop() {
   if (!mqtt.connected()) connectMqtt();
   mqtt.loop();
 
+  // The keypad is scanned between each block of work rather than once per
+  // pass. The Keypad library rate-limits itself to its debounce interval, so
+  // the extra calls are almost free, but they mean a brief tap is no longer
+  // missed while a slower handler is running.
   handleKeypad();
-  if (fingerOk) handleFingerprint();
   handleHall();
   handleGps();
+  handleKeypad();
+  if (fingerOk) handleFingerprint();
+  handleKeypad();
 
   // GPS link health — proves the module->ESP32 wiring works even with NO fix.
   // chars rising = bytes arriving; good>0 = valid NMEA sentences (baud correct).
@@ -260,5 +314,5 @@ void loop() {
     lastBeat = millis();
     mqtt.publish("parcel/system/heartbeat/ui", "{\"up\":true}");
   }
-  if (dirty) drawUI();
+  redrawDirty();
 }

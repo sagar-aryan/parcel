@@ -3,21 +3,35 @@
 #
 # Two USB webcams, transcoded MJPG->H264. Neither camera exposes H264 natively
 # (verified: MJPG + YUYV only), so software x264 is unavoidable — the Pi 5 has
-# no hardware H264 encoder. Measured cost of both encoders running continuously:
-# ~62% of ONE core out of four, +0.6C. Cheap enough to leave always on.
+# no hardware H264 encoder.
 #
 # runOnInit (not runOnDemand): spawning ffmpeg + x264 when a viewer connected
 # was the multi-second first-frame delay. The encoders now stay up, so a WHEP
 # viewer attaches to a stream that is already flowing.
 #
-# -g 15 => a keyframe every second at 15fps. A joining viewer cannot render
-# until the next keyframe, so this bounds the worst-case wait to ~1s.
+# Each ffmpeg encodes TWICE from one capture:
+#
+#   camN    1280x720@15  1500k   photos (grabbed from this stream) + LAN "HD"
+#   camNlo   640x360@12   300k   remote viewing — the dashboard's default
+#
+# The sub-stream exists because the locker's measured internet UPLINK is only
+# ~0.6-1.0 Mbit/s (speedtest run twice). Two 1500k streams need 3 Mbit/s, so
+# remote playback saturated the uplink, stalled, and the player's no-bytes
+# watchdog looped it through reconnects forever. Both 300k sub-streams together
+# (~0.7 Mbit/s with overhead) fit. Do NOT lower the 720p stream instead: photo
+# capture reads frames from it, so its quality is evidence quality.
+# camNlo needs no explicit path entry — `all_others:` accepts the publish.
+#
+# -g equals the fps on both outputs => a keyframe every second; a joining
+# viewer cannot render until the next keyframe, so worst-case wait is ~1s.
+#
+# Measured cost of the four encoders running continuously: load ~1.2 of 4.0.
 paths:
   cam0:
-    runOnInit: ffmpeg -hide_banner -loglevel error -fflags nobuffer -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 15 -i /dev/video0 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 15 -b:v 1500k -maxrate 1800k -bufsize 600k -f rtsp rtsp://localhost:8554/cam0
+    runOnInit: ffmpeg -hide_banner -loglevel error -fflags nobuffer -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 15 -i /dev/video0 -map 0:v -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 15 -b:v 1500k -maxrate 1800k -bufsize 600k -f rtsp rtsp://localhost:8554/cam0 -map 0:v -vf scale=640:360,fps=12 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 12 -b:v 300k -maxrate 340k -bufsize 170k -f rtsp rtsp://localhost:8554/cam0lo
     runOnInitRestart: yes
   cam1:
-    runOnInit: ffmpeg -hide_banner -loglevel error -fflags nobuffer -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 15 -i /dev/video2 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 15 -b:v 1500k -maxrate 1800k -bufsize 600k -f rtsp rtsp://localhost:8554/cam1
+    runOnInit: ffmpeg -hide_banner -loglevel error -fflags nobuffer -f v4l2 -input_format mjpeg -video_size 1280x720 -framerate 15 -i /dev/video2 -map 0:v -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 15 -b:v 1500k -maxrate 1800k -bufsize 600k -f rtsp rtsp://localhost:8554/cam1 -map 0:v -vf scale=640:360,fps=12 -c:v libx264 -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 12 -b:v 300k -maxrate 340k -bufsize 170k -f rtsp rtsp://localhost:8554/cam1lo
     runOnInitRestart: yes
   all_others:
 
@@ -27,32 +41,22 @@ paths:
 #   webrtcICEServers2:
 #     - url: stun:stun.l.google.com:19302
 #
-# Without this MediaMTX only advertises 127.0.0.1 and its private LAN address
-# as ICE candidates. Both are UDP, and the Cloudflare tunnel carries HTTP/TCP
-# only — so WHEP signalling succeeds while media has no route, and live video
-# works on the locker's own LAN but silently fails everywhere else. With STUN
-# the Pi also offers a public server-reflexive candidate.
+# STUN only — deliberately NO TURN entry here, and no TURN credentials on the
+# Pi at all. Adding TURN to MediaMTX was tried and reverted: MediaMTX blocks
+# its WHEP answer on ICE gathering, and the relay allocation added ~10s
+# (measured) to every connect — with the free-tier relay sometimes failing the
+# allocation outright.
 #
-# A TURN relay must be listed HERE TOO, not just given to the dashboard:
+# Server-side TURN is also unnecessary. The dashboard's WHEP client waits for
+# its own gathering and sends its TURN relay candidate IN the offer (WHEP has
+# no trickle path, so anything missing from the offer is never learned). With
+# that candidate known, MediaMTX's outbound checks toward the relay open the
+# home router's pinholes, and the browser-relay <-> Pi-srflx pair completes
+# under every NAT combination, including symmetric phone CGNAT. Without it the
+# only route was browser -> Pi srflx, which a non-full-cone router drops —
+# that was the "connects on LAN, reconnects forever remotely" failure.
 #
-#   webrtcICEServers2:
-#     - url: stun:stun.l.google.com:19302
-#     - url: turn:<host>:3478?transport=udp
-#       username: '<user>'
-#       password: '<pass>'
-#     - url: turn:<host>:3478?transport=tcp
-#       username: '<user>'
-#       password: '<pass>'
-#
-# With STUN alone MediaMTX offers only host + srflx candidates. Its WHEP
-# endpoint is plain offer/answer with no trickle, so it also learns no remote
-# candidates -- which means the browser's own relay is never used and the sole
-# remaining route is browser -> the Pi's srflx address. A router that is not
-# full-cone drops that, and the stream reconnects forever from any network
-# except the locker's own LAN. Listing TURN here makes MediaMTX allocate a
-# `typ relay` candidate and put it in the ANSWER, which is publicly reachable
-# and therefore always works.
-#
-# Credentials come from TURN_ICE_SERVERS in the Pi's cloud_sync/.env and are
-# written into the live mediamtx.yml on the host -- never committed here.
+# Viewer-side TURN credentials live in the Pi's cloud_sync/.env as
+# TURN_ICE_SERVERS and are published to Supabase for the dashboard — never
+# hardcoded here.
 # ---------------------------------------------------------------------------

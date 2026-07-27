@@ -13,6 +13,9 @@ firmware.zip
 node_modules/
 dist/
 
+# ---- Scratch assets ----
+80d21868184b4678d52fb7005db5317ee075ab77_2_682x750.png
+
 # ---- Python ----
 __pycache__/
 *.pyc

@@ -194,8 +194,8 @@ usable as outputs. TFT pins are declared in
 [User_Setup_parcel.h](firmware/ui_node/User_Setup_parcel.h), which must be
 copied into the vendored TFT_eSPI library.
 
-Full wiring notes: [connections.md](connections.md) ·
-[ESP32-Pinout.png](ESP32-Pinout.png)
+The pin maps above are the complete wiring reference; the actuation semantics
+behind them are in [docs/behavior.md](docs/behavior.md).
 
 ---
 
@@ -511,8 +511,6 @@ per-request token, so caching by full URL would always miss), plus `push` and
 | `info/` | Frozen subsystem design docs (01–11) |
 | `docs/behavior.md` | Actuation semantics — read before touching the stepper |
 | `TFT_eSPI-master/` | Vendored display library, tuned for this build |
-| `CHANGES.md` | Running change log |
-| `CHECKLIST.md` | Remaining bring-up steps |
 
 ---
 
@@ -642,6 +640,3 @@ Services: `parcel-backend`, `parcel-cloud`, `mediamtx`, `mosquitto`,
 - **Tamper disabled** until the MPU6050 is physically mounted.
 - **Single parcel assumption** in the flow, though the drum has capacity for
   several.
-
-See [CHECKLIST.md](CHECKLIST.md) for the live bring-up list and
-[CHANGES.md](CHANGES.md) for the change log.

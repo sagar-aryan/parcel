@@ -13,8 +13,20 @@ firmware.zip
 node_modules/
 dist/
 
-# ---- Scratch assets ----
-80d21868184b4678d52fb7005db5317ee075ab77_2_682x750.png
+# ---- Local-only docs & assets (kept on disk, out of the repo) ----
+# Leading "/" anchors each to the repo root, so a same-named file in a
+# subdirectory is still tracked normally.
+/80d21868184b4678d52fb7005db5317ee075ab77_2_682x750.png
+/BEHAVIOUR.md
+/CHANGES.md
+/CHECKLIST.md
+/ESP32-Pinout.png
+/HANDOFF.md
+/JT6SrCWyaaYSTOyZYuj9p70Vg1OoobelNsnTBy1K.pdf
+/Screenshot 2026-07-07 215035.png
+/cloudfare.pdf
+/connections.md
+/parcel.code-workspace
 
 # ---- Python ----
 __pycache__/
